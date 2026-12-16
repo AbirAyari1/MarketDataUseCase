@@ -1,0 +1,50 @@
+# Traitements par lots lancés par le moteur batch (services/batch-engine, port 8008).
+# Rechargé au démarrage du moteur. Un seul job tourne à la fois : le poste ne permet pas deux applications
+# Spark en même temps (RAM), et les sauvegardes ne doivent pas croiser le pipeline.
+#
+# schedule : "daily HH:MM" (heure locale) | "every 15m" / "every 2h" | "manual" (jamais seul)
+# after    : lancé quand ce job réussit (chaîne, en plus ou à la place d'un horaire)
+# catch_up : si le poste était éteint à l'heure prévue, le job est lancé au démarrage suivant du moteur
+# retries  : nouveaux essais après un échec (attente : 1 min, puis 5 min, puis 15 min)
+# spark    : pause du job de streaming pendant le traitement (il reprend sur son checkpoint, sans perte
+#            ni doublon, ADR-003), puis contrôle de la RAM libre avant de lancer Spark
+jobs:
+  - id: partition-maintenance
+    description: Crée les partitions mensuelles de orders.orders (mois courant + 3) et vérifie que la partition par défaut est vide
+    command: [db/maintain_partitions.py]
+    schedule: daily 01:00
+    catch_up: true
+    timeout_min: 5
+    retries: 2
+
+  - id: consistency-check
+    description: Contrôle de cohérence commandes / paiements / stock (lecture seule) ; échoue si une anomalie est trouvée
+    command: [db/check_consistency.py]
+    schedule: daily 01:15
+    catch_up: true
+    timeout_min: 5
+
+  - id: backup
+    description: Sauvegarde PostgreSQL (pg_dump) + catalogue MongoDB, 7 dernières gardées
+    command: [db/backup.py]
+    schedule: daily 01:30
+    catch_up: true
+    timeout_min: 20
+    retries: 2
+
+  - id: lakehouse-pipeline
+    description: Pipeline Spark du Lakehouse (raw → staging → curated → consumption + catalogue de données), après la sauvegarde
+    command: [data/lakehouse/pipeline.py]
+    after: backup
+    timeout_min: 60
+    retries: 1
+    spark: true
+    min_free_mb: 1800   # spark.driver.memory=1g (data/spark_common.py) : ~1,5 Go pour la JVM + Python
+
+  - id: reco-graph-rebuild
+    description: Rechargement complet du graphe Neo4j des recommandations (corrige toute dérive du flux Kafka)
+    command: [services/batch-engine/tasks/reco_rebuild.py]
+    schedule: daily 03:30
+    catch_up: true
+    timeout_min: 10
+    retries: 2

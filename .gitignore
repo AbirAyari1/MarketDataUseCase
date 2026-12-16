@@ -1,0 +1,13 @@
+.env
+**/.env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.angular/
+checkpoints/
+lake-data/
+backups/
+logs/
+tools/

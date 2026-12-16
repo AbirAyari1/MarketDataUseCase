@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "made-in-tunisia/events/order_event/v1",
+  "title": "Événement commande (topic order-events, clé = order_id)",
+  "description": "Publié par le service Commandes à chaque étape de la Saga et à chaque changement de statut.",
+  "type": "object",
+  "required": ["event_id", "event_type", "event_time", "schema_version", "order_id", "customer_id", "status", "total_cents", "currency"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid", "description": "Unique : sert à dédoublonner (exactly-once côté sink)." },
+    "event_type": { "enum": ["order_created", "order_paid", "order_payment_failed", "order_cancelled", "order_status_changed"] },
+    "event_time": { "type": "string", "format": "date-time", "description": "Heure métier (UTC) utilisée pour les fenêtres et le watermark." },
+    "schema_version": { "const": 1 },
+    "order_id": { "type": "integer" },
+    "customer_id": { "type": "integer" },
+    "status": { "enum": ["pending", "paid", "payment_failed", "preparing", "shipped", "delivered", "cancelled"] },
+    "total_cents": { "type": "integer", "minimum": 0 },
+    "currency": { "enum": ["TND", "EUR"] },
+    "items_count": { "type": "integer", "minimum": 0 },
+    "failure_reason": { "type": ["string", "null"] },
+    "items": {
+      "type": "array",
+      "description": "Lignes de la commande, lues par recommendation-service (graphe Neo4j). Ajout compatible : champ optionnel, ignoré par les consommateurs existants (Spark lit un schéma explicite), donc schema_version reste 1.",
+      "items": {
+        "type": "object",
+        "required": ["product_id", "quantity"],
+        "additionalProperties": false,
+        "properties": { "product_id": { "type": "integer" }, "quantity": { "type": "integer", "minimum": 1 } }
+      }
+    }
+  }
+}

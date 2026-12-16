@@ -1,0 +1,182 @@
+# Alertes « service dégradé » : seuils du sujet (p95 < 500 ms, erreurs < 1 %, lag Kafka < 1000).
+# Grafana les affiche (métrique ALERTS) dans le panneau « Alertes actives ».
+groups:
+  # Indicateurs par service, calculés une fois et réutilisés par les alertes et Grafana.
+  # Sans trafic, p95 et taux d'erreurs valent 0 (au lieu de NaN) pour que le statut reste lisible.
+  - name: indicateurs
+    rules:
+      - record: service:latency_p95_seconds:1m
+        expr: |
+          (histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{route!="/metrics"}[1m]))) >= 0)
+          or on (service) (max by (service) (up{job="services"}) * 0)
+      - record: service:error_ratio:1m
+        expr: |
+          (sum by (service) (rate(http_requests_total{status=~"5..", route!="/metrics"}[1m]))
+            / sum by (service) (rate(http_requests_total{route!="/metrics"}[1m])) >= 0)
+          or on (service) (max by (service) (up{job="services"}) * 0)
+      - record: service:requests_per_second:1m
+        expr: |
+          sum by (service) (rate(http_requests_total{route!="/metrics"}[1m]))
+          or on (service) (max by (service) (up{job="services"}) * 0)
+      # p95 et taux d'erreurs ne sont jugés qu'à partir de 5 requêtes/min : sur 2 ou 3 requêtes (démarrage à froid,
+      # 1 erreur sur 3), un centile ou un pourcentage n'a pas de sens. Un service arrêté reste dégradé (up == 0).
+      - record: service:low_traffic
+        expr: service:requests_per_second:1m * 60 < bool 5
+      # 1 = OK, 0 = dégradé (arrêté, p95 >= 500 ms ou erreurs >= 1 %)
+      - record: service:healthy
+        expr: |
+          max by (service) (up{job="services"})
+          * on (service) clamp_max((service:latency_p95_seconds:1m < bool 0.5) + on (service) service:low_traffic, 1)
+          * on (service) clamp_max((service:error_ratio:1m < bool 0.01) + on (service) service:low_traffic, 1)
+        labels: { tier: api }
+      - record: service:healthy
+        expr: |
+          label_replace(
+            max(gateway_up) * (max(avg_over_time(gateway_probe_duration_seconds[1m])) < bool 0.5)
+            or vector(0),
+            "service", "gateway", "", "")
+        labels: { tier: gateway }
+      - record: service:healthy
+        expr: |
+          label_replace(
+            (max(up{job="streaming"})
+              * (max(stream_kafka_lag_messages) < bool 1000)
+              * (1 - ((time() - max(stream_last_batch_timestamp_seconds) > bool 120) * (max(stream_kafka_lag_messages) > bool 0))))
+            or vector(0),
+            "service", "kafka-pipeline", "", "")
+        labels: { tier: streaming }
+
+  - name: degradation
+    rules:
+      # L'alerte demandée par le sujet : un service (ou la gateway, ou le pipeline Kafka) devient dégradé.
+      - alert: ServiceDegraded
+        expr: service:healthy == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} dégradé"
+          description: "{{ $labels.service }} est arrêté ou hors objectifs (p95 >= 500 ms, erreurs >= 1 %, lag Kafka >= 1000 ou flux bloqué)."
+
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"services|streaming"} == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} ne répond plus"
+          description: "Prometheus n'arrive plus à collecter {{ $labels.instance }} depuis 15 s."
+
+      - alert: ServiceSlow
+        expr: service:latency_p95_seconds:1m > 0.5 and on (service) service:low_traffic == 0
+        for: 30s
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} dégradé : p95 = {{ $value | humanizeDuration }}"
+          description: "Temps de réponse p95 au-dessus de 500 ms sur la dernière minute."
+
+      - alert: ServiceErrors
+        expr: service:error_ratio:1m > 0.01 and on (service) service:low_traffic == 0
+        for: 30s
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} dégradé : {{ $value | humanizePercentage }} d'erreurs"
+          description: "Taux d'erreurs serveur (5xx) au-dessus de 1 % sur la dernière minute."
+
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state == 2
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "Circuit ouvert : {{ $labels.caller }} → {{ $labels.target }}"
+          description: "{{ $labels.caller }} n'appelle plus {{ $labels.target }} (trop d'échecs)."
+
+      # Outbox transactionnel (ADR-010) : événements écrits avec la donnée, en attente de publication dans Kafka
+      - alert: OutboxBacklog
+        expr: outbox_oldest_pending_seconds > 60
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} : événements non publiés depuis {{ $value | humanizeDuration }}"
+          description: "Le relais outbox ne publie plus dans Kafka (Kafka arrêté ?). Rien n'est perdu : les événements attendent en base et partiront au retour de Kafka."
+
+      # Job de réconciliation de la Saga (service Commandes, orders.saga_compensations)
+      - alert: SagaCompensationStuck
+        expr: max(saga_compensation_oldest_pending_seconds) > 300
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "Stock non rendu depuis {{ $value | humanizeDuration }} (compensation Saga en attente)"
+          description: "Le job de réconciliation n'arrive pas à rendre le stock d'une commande en échec : service Stock en panne ?"
+
+      - alert: SagaCompensationNeedsReview
+        expr: increase(saga_reconciliations_total{outcome="needs_review"}[1h]) > 0
+        for: 0s
+        labels: { severity: critical }
+        annotations:
+          summary: "Commande que la réconciliation ne peut pas terminer : vérification manuelle"
+          description: "Paiement et stock se contredisent : voir orders.saga_compensations, outcome = needs_review."
+
+  # Moteur batch (services/batch-engine, platform/batch/jobs.yaml)
+  - name: batch
+    rules:
+      - alert: BatchJobFailed
+        expr: batch_job_last_status == 0
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "Job batch en échec : {{ $labels.job }}"
+          description: "La dernière exécution de {{ $labels.job }} a échoué (nouveaux essais épuisés ou en attente) : voir GET /api/v1/batch/runs."
+      - alert: BatchJobLate
+        # jobs quotidiens : pas de succès depuis 26 h (le rattrapage au démarrage n'a pas suffi)
+        expr: (time() - batch_job_last_success_timestamp_seconds > 26 * 3600) and on (job) (batch_job_last_success_timestamp_seconds > 0)
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Job batch en retard : {{ $labels.job }} (dernier succès il y a {{ $value | humanizeDuration }})"
+          description: "Le traitement quotidien {{ $labels.job }} n'a pas réussi depuis plus de 26 h."
+
+  - name: gateway
+    rules:
+      - alert: GatewayDown
+        expr: gateway_up == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations:
+          summary: "Gateway NGINX indisponible"
+          description: "La gateway ne répond plus sur /health."
+
+      - alert: GatewaySlow
+        expr: avg_over_time(gateway_probe_duration_seconds[1m]) > 0.5
+        for: 30s
+        labels: { severity: warning }
+        annotations:
+          summary: "Gateway dégradée : {{ $value | humanizeDuration }}"
+          description: "Temps de réponse de la gateway au-dessus de 500 ms."
+
+  - name: kafka-pipeline
+    rules:
+      - alert: KafkaLagHigh
+        expr: max by (query) (stream_kafka_lag_messages) > 1000
+        for: 30s
+        labels: { severity: warning }
+        annotations:
+          summary: "Pipeline Kafka dégradé : lag {{ $value }} messages ({{ $labels.query }})"
+          description: "Le job Spark prend du retard sur Kafka (objectif < 1000 messages)."
+
+      - alert: StreamingStale
+        # sans trafic, Spark ne lance pas de batch : le flux n'est bloqué que si des messages attendent
+        expr: (time() - max(stream_last_batch_timestamp_seconds) > 120) and on () (max(stream_kafka_lag_messages) > 0)
+        for: 15s
+        labels: { severity: warning }
+        annotations:
+          summary: "Pipeline Kafka bloqué : aucun batch depuis {{ $value | humanizeDuration }}"
+          description: "Des messages attendent dans Kafka mais le job Spark n'a traité aucun batch depuis plus de 2 minutes."
+
+      - alert: StreamingQueryErrors
+        expr: increase(stream_query_errors_total[5m]) > 0
+        for: 0s
+        labels: { severity: warning }
+        annotations:
+          summary: "Erreur dans la requête de streaming {{ $labels.query }}"
+          description: "Une requête Spark a échoué dans les 5 dernières minutes."

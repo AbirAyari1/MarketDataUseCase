@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="32" fill="#1c2a4a"/>
+  <g fill="none" stroke="#d2b06d">
+    <circle cx="32" cy="32" r="29" stroke-width="1.2"/>
+    <path d="M16 16H48V48H16Z M32 9.4L54.6 32 32 54.6 9.4 32Z" stroke-width="3.6"/>
+  </g>
+  <path d="M16 16H48V48H16Z M32 9.4L54.6 32 32 54.6 9.4 32Z" fill="none" stroke="#1c2a4a" stroke-width="1.4"/>
+  <circle cx="32" cy="32" r="10.5" fill="#1c2a4a" stroke="#d2b06d"/>
+  <text x="32" y="38" text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="600" fill="#f3ead6">Q</text>
+</svg>

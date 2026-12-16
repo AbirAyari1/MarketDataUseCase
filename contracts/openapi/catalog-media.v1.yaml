@@ -1,0 +1,91 @@
+openapi: 3.1.0
+info:
+  title: Catalog Media API
+  version: 1.0.0
+  description: |
+    Photos des produits, servies par le service Catalogue (port 8004) depuis le stockage objet S3
+    (SeaweedFS, bucket `catalog-media`, clé `products/<id>.jpg`).
+    Route publique à la gateway (`/api/v1/media/products/<id>.jpg`), comme la lecture du catalogue :
+    une photo de produit n'est pas une donnée personnelle. Le champ GraphQL `Product.imageUrl` pointe ici,
+    et `Product.imageCredit` donne l'auteur et la licence à afficher.
+servers:
+  - url: http://127.0.0.1:8090/api
+    description: gateway NGINX
+paths:
+  /v1/media/products/{productId}.jpg:
+    get:
+      summary: Photo d'un produit (JPEG)
+      operationId: getProductPhoto
+      security: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: La photo
+          headers:
+            Cache-Control:
+              schema: { type: string, example: "public, max-age=86400" }
+            ETag:
+              schema: { type: string }
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "404":
+          description: Pas de photo pour ce produit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Stockage objet indisponible (MEDIA_UNAVAILABLE)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    put:
+      summary: Envoyer la photo d'un produit (admin, catalog_manager)
+      description: |
+        Corps brut JPEG (l'interface convertit et réduit l'image à 1600 px avant l'envoi). La photo remplace
+        l'ancienne dans S3 ; `imageUrl` du produit devient `/api/v1/media/products/<id>.jpg?v=<horodatage>`
+        (le `v` change à chaque envoi pour ne pas servir l'ancienne photo depuis le cache) et `imageCredit` est effacé.
+      operationId: putProductPhoto
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary, maxLength: 5242880 }
+      responses:
+        "200":
+          description: Photo enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  product_id: { type: integer }
+                  image_url: { type: string, example: "/api/v1/media/products/12.jpg?v=1781620000" }
+        "400": { description: Pas une image JPEG (INVALID_IMAGE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Jeton absent ou invalide, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: Rôle insuffisant, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: Produit inconnu, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { description: Plus de 5 Mo (PHOTO_TOO_LARGE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: Content-Type autre que image/jpeg, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Stockage objet indisponible (MEDIA_UNAVAILABLE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Error:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: { type: string, example: NOT_FOUND }
+        message: { type: string }
+        trace_id: { type: string }

@@ -1,0 +1,239 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Auth API
+  version: 1.0.0
+  description: |
+    Service d'authentification. Vérifie le mot de passe (haché bcrypt), émet un JWT de 15 minutes
+    (claims sub, roles, exp — jamais d'email ni d'adresse) et un jeton de renouvellement.
+    Jeton d'un compte technique : claim svc en plus (nom du compte, ex. orders-svc), pour qu'un service
+    n'accepte qu'un appelant précis (ex. seul orders-svc réserve du stock ou crée un paiement).
+    /v1/auth/verify est appelé par la gateway NGINX (auth_request) pour valider chaque appel.
+    Rôles : admin, catalog_manager, analyst, logistics (équipe interne, connexion obligatoire),
+    service_account (comptes techniques) et customer (clients de la boutique, compte créé par /v1/auth/register).
+servers:
+  - url: http://localhost:8090/api
+  - url: http://localhost:8005
+paths:
+  /v1/auth/login:
+    post:
+      operationId: login
+      summary: Se connecter
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401':
+          description: Identifiants invalides ou compte désactivé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/auth/register:
+    post:
+      operationId: register
+      summary: Créer un compte client (rôle customer imposé) et recevoir ses jetons
+      description: |
+        Inscription libre, limitée en débit à la gateway comme le login. Le rôle n'est jamais choisi par
+        l'appelant : tout champ `roles` envoyé est ignoré, le compte reçoit uniquement `customer`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password, minLength: 10 }
+      responses:
+        '201':
+          description: Compte créé, jetons renvoyés (connexion immédiate).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '409':
+          description: Email déjà utilisé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Email invalide ou mot de passe trop court.
+  /v1/auth/refresh:
+    post:
+      operationId: refresh
+      summary: Obtenir un nouveau JWT avec le jeton de renouvellement
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401':
+          description: Jeton de renouvellement invalide ou expiré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/auth/service-token:
+    post:
+      operationId: serviceToken
+      summary: Compte technique — échange une clé d'API contre un JWT court (rôle service_account)
+      security:
+        - apiKey: []
+      responses:
+        '200':
+          description: OK (pas de jeton de renouvellement pour un compte technique)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401':
+          description: Clé d'API absente ou invalide.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/auth/verify:
+    get:
+      operationId: verify
+      summary: Vérifier un JWT ou une clé d'API de service (utilisé par la gateway)
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      parameters:
+        - name: optional
+          in: query
+          description: |
+            Routes publiques (catalogue) : sans en-tête Authorization → 204 (visiteur anonyme).
+            Un jeton présent est toujours vérifié : faux ou expiré → 401.
+          schema: { type: boolean, default: false }
+      responses:
+        '204':
+          description: Valide. En-têtes X-User-Id et X-User-Roles renvoyés à la gateway.
+        '401':
+          description: Invalide ou expiré.
+  /v1/auth/me:
+    get:
+      operationId: me
+      summary: Profil de l'utilisateur connecté
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401':
+          description: Non identifié.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/admin/users:
+    post:
+      operationId: createUser
+      summary: Créer un utilisateur et lui attribuer des rôles (admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, roles]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password, minLength: 10 }
+                roles:
+                  type: array
+                  items: { $ref: '#/components/schemas/RoleName' }
+      responses:
+        '201':
+          description: Créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { description: 'Rôle inconnu, ou customer combiné avec un rôle interne (INVALID_ROLES).' }
+        '401': { description: Non identifié. }
+        '403': { description: Réservé au rôle admin. }
+        '409': { description: Email déjà utilisé. }
+  /v1/admin/roles:
+    post:
+      operationId: createRole
+      summary: Créer un rôle (admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        '201': { description: Créé }
+        '401': { description: Non identifié. }
+        '403': { description: Réservé au rôle admin. }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Clé du compte technique d'un service (rôle service_account).
+  schemas:
+    RoleName:
+      type: string
+      enum: [admin, catalog_manager, analyst, logistics, service_account, customer]
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, example: 900 }
+    User:
+      type: object
+      required: [id, email, roles, is_active]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/RoleName' }
+        is_active: { type: boolean }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

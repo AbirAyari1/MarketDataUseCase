@@ -1,0 +1,44 @@
+# Prometheus : collecte des métriques de la plateforme toutes les 5 s (objectif du sujet).
+# Lancé par scripts/start-monitoring.ps1 sur http://127.0.0.1:9090
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  external_labels:
+    platform: qallaline
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # Les 5 microservices + l'API du tableau de bord (FastAPI, /metrics de market_common).
+  # L'API du tableau de bord publie aussi l'état de la gateway NGINX (gateway_up, gateway_probe_duration_seconds…).
+  - job_name: services
+    honor_labels: true   # le libellé service publié par l'appli fait foi (mêmes valeurs)
+    static_configs:
+      - targets: ["127.0.0.1:8001"]
+        labels: { service: orders-service }
+      - targets: ["127.0.0.1:8002"]
+        labels: { service: inventory-service }
+      - targets: ["127.0.0.1:8003"]
+        labels: { service: payment-service }
+      - targets: ["127.0.0.1:8004"]
+        labels: { service: catalog-service }
+      - targets: ["127.0.0.1:8005"]
+        labels: { service: auth-service }
+      - targets: ["127.0.0.1:8006"]
+        labels: { service: dashboard-api }
+      - targets: ["127.0.0.1:8007"]     # bonus : recommandations (graphe Neo4j), dont reco_consumer_lag
+        labels: { service: recommendation-service }
+      - targets: ["127.0.0.1:8008"]     # moteur batch (ordonnanceur des traitements par lots)
+        labels: { service: batch-engine }
+
+  # Job Spark Structured Streaming : débit, durée des batchs, lag Kafka par requête.
+  - job_name: streaming
+    honor_labels: true
+    static_configs:
+      - targets: ["127.0.0.1:8010"]
+        labels: { service: kafka-pipeline }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]

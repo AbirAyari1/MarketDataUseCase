@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Recommendations API
+  version: 1.0.0
+  description: |
+    Service Recommandations (bonus) : « Les clients qui ont acheté ceci ont aussi acheté… ».
+    Graphe Neo4j des produits achetés dans une même commande, chargé par l'API du service Commandes (GET /v1/purchases/snapshot) puis tenu à jour
+    par le flux Kafka order-events (événements order_paid). Le graphe ne contient aucune donnée personnelle.
+
+    Score = similarité cosinus sur des comptages pondérés par l'âge de l'achat (demi-vie RECO_HALF_LIFE_DAYS) :
+    score(A, B) = w(A, B) / sqrt(w(A) * w(B)). Une paire n'est proposée qu'à partir de
+    RECO_MIN_ORDERS_TOGETHER commandes communes. Choix argumentés dans docs/adr/ADR-008.
+servers:
+  - url: http://localhost:8090/api
+  - url: http://localhost:8007
+paths:
+  /v1/recommendations/products/{productId}:
+    get:
+      operationId: boughtTogether
+      summary: Produits souvent achetés avec ce produit (public, sans jeton)
+      description: |
+        Lecture publique, comme le catalogue. Un jeton présent mais invalide est refusé (401) par la gateway.
+        Renvoie des identifiants de produits : les fiches (nom, prix, photo) se lisent dans le catalogue GraphQL,
+        qui ne renvoie aux visiteurs que les produits en vente. Liste vide si le produit n'a pas encore assez
+        d'achats communs, ou s'il n'existe pas (le graphe ne connaît que les produits achetés).
+      security: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 4 }
+      responses:
+        '200':
+          description: Recommandations triées par score décroissant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecommendationList' }
+        '400':
+          description: Paramètre invalide (productId < 1, limit hors 1–20), code VALIDATION_ERROR.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Neo4j indisponible (circuit breaker ouvert). L'interface affiche alors la fiche sans le bloc.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/recommendations/status:
+    get:
+      operationId: graphStatus
+      summary: État du graphe et du consommateur Kafka (admin, analyst)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GraphStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/recommendations/rebuild:
+    post:
+      operationId: rebuildGraph
+      summary: "Recharger tout le graphe depuis l'API du service Commandes (admin, service_account : moteur batch)"
+      description: |
+        Remplace le graphe dans une seule transaction Neo4j (les lectures voient l'ancien graphe jusqu'au bout).
+        Le consommateur Kafka est mis en pause pendant le chargement, puis ignore les commandes payées avant
+        l'heure de la photo renvoyée par le service Commandes (snapshot_at) : aucune commande comptée deux fois ni oubliée.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Graphe rechargé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RebuildResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Un chargement est déjà en cours (code REBUILD_IN_PROGRESS).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Recommendation:
+      type: object
+      required: [product_id, score, orders_together]
+      properties:
+        product_id: { type: integer }
+        score: { type: number, minimum: 0, maximum: 1, description: Similarité cosinus pondérée par l'ancienneté des achats. }
+        orders_together: { type: integer, description: Nombre de commandes contenant les deux produits (sans pondération). }
+    RecommendationList:
+      type: object
+      required: [product_id, items, algorithm, half_life_days, min_orders_together]
+      properties:
+        product_id: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Recommendation' }
+        algorithm: { type: string, const: cosine_time_decay }
+        half_life_days: { type: number }
+        min_orders_together: { type: integer }
+    GraphStatus:
+      type: object
+      required: [products, pairs, orders_streamed, consumer_running]
+      properties:
+        products: { type: integer }
+        pairs: { type: integer, description: Paires de produits achetés ensemble au moins une fois. }
+        orders_loaded: { type: [integer, "null"], description: Commandes lues au dernier chargement complet. }
+        orders_streamed: { type: integer, description: Commandes ajoutées depuis par le flux Kafka. }
+        loaded_at: { type: [string, "null"], format: date-time }
+        snapshot_at: { type: [string, "null"], format: date-time }
+        consumer_running: { type: boolean }
+        consumer_last_error: { type: [string, "null"] }
+    RebuildResult:
+      type: object
+      required: [orders, products, pairs, duration_s, snapshot_at]
+      properties:
+        orders: { type: integer }
+        products: { type: integer }
+        pairs: { type: integer }
+        duration_s: { type: number }
+        snapshot_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: [string, "null"] }

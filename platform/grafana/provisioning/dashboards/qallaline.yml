@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: qallaline
+    folder: Qallaline
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: $QALLALINE_ROOT/platform/grafana/dashboards

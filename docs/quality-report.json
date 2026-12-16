@@ -1,0 +1,72 @@
+{
+  "batch_id": "20261216T173227-62edca",
+  "run_at": "2026-12-16T17:34:58.754277+00:00",
+  "datasets": [
+    {
+      "dataset": "orders",
+      "total": 203955,
+      "valid": 203955,
+      "rejected": 0,
+      "failures_by_rule": {
+        "order_id_not_null": 0,
+        "customer_not_null": 0,
+        "total_positive": 0,
+        "status_known": 0,
+        "currency_known": 0,
+        "created_at_not_future": 0,
+        "unique_order_id": 0
+      },
+      "pass_rate": 100.0
+    },
+    {
+      "dataset": "order_items",
+      "total": 405018,
+      "valid": 405018,
+      "rejected": 0,
+      "failures_by_rule": {
+        "quantity_positive": 0,
+        "price_positive": 0,
+        "order_exists": 0,
+        "unique_item_id": 0
+      },
+      "pass_rate": 100.0
+    },
+    {
+      "dataset": "products",
+      "total": 63,
+      "valid": 63,
+      "rejected": 0,
+      "failures_by_rule": {
+        "name_not_empty": 0,
+        "price_positive": 0,
+        "category_not_null": 0,
+        "unique_product_id": 0
+      },
+      "pass_rate": 100.0
+    },
+    {
+      "dataset": "customers",
+      "total": 450,
+      "valid": 450,
+      "rejected": 0,
+      "failures_by_rule": {
+        "customer_key_not_null": 0,
+        "unique_customer_id": 0
+      },
+      "pass_rate": 100.0
+    },
+    {
+      "dataset": "stock_state",
+      "total": 117,
+      "valid": 117,
+      "rejected": 0,
+      "failures_by_rule": {
+        "quantity_positive": 0,
+        "reserved_coherent": 0,
+        "capacity_positive": 0,
+        "unique_product_id_warehouse_id": 0
+      },
+      "pass_rate": 100.0
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "made-in-tunisia/events/stock_event/v1",
+  "title": "Événement stock / logistique (topic stock-events, clé = warehouse_id)",
+  "description": "Publié par le service Stock après chaque mouvement validé en base. Porte l'état complet de la ligne (product_id, warehouse_id) : le dernier événement d'une clé suffit à connaître le stock (topic compactable).",
+  "type": "object",
+  "required": ["event_id", "event_type", "event_time", "schema_version", "product_id", "warehouse_id", "warehouse_name", "capacity_units", "quantity", "reserved", "low_threshold"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "enum": ["stock_snapshot", "stock_reserved", "stock_released", "stock_committed", "stock_adjusted", "stock_created", "delivery_received", "delivery_dispatched"] },
+    "event_time": { "type": "string", "format": "date-time" },
+    "schema_version": { "const": 1 },
+    "product_id": { "type": "integer" },
+    "warehouse_id": { "type": "integer" },
+    "warehouse_name": { "type": "string" },
+    "capacity_units": { "type": "integer", "minimum": 0 },
+    "quantity": { "type": "integer", "minimum": 0 },
+    "reserved": { "type": "integer", "minimum": 0 },
+    "low_threshold": { "type": "integer", "minimum": 0 },
+    "delta": { "type": ["integer", "null"], "description": "Variation de quantité causée par l'événement." },
+    "order_id": { "type": ["integer", "null"] }
+  }
+}

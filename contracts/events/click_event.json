@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "made-in-tunisia/events/click_event/v1",
+  "title": "Événement de navigation (topic clickstream-events, clé = session_id)",
+  "description": "Publié par le simulateur de trafic (data/producer) et par le service Catalogue pour la vraie boutique (POST /v1/events/clicks, contracts/openapi/clickstream.v1.yaml). Pas de donnée personnelle : session_id est aléatoire, customer_id est un identifiant technique (toujours vide pour la boutique, ADR-011).",
+  "type": "object",
+  "required": ["event_id", "event_type", "event_time", "schema_version", "session_id"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "enum": ["page_view", "product_view", "search", "add_to_cart", "remove_from_cart", "checkout_started", "purchase"] },
+    "event_time": { "type": "string", "format": "date-time" },
+    "schema_version": { "const": 1 },
+    "session_id": { "type": "string" },
+    "customer_id": { "type": ["integer", "null"] },
+    "product_id": { "type": ["integer", "null"] },
+    "category": { "type": ["string", "null"] },
+    "price_cents": { "type": ["integer", "null"], "minimum": 0 },
+    "quantity": { "type": ["integer", "null"], "minimum": 1 },
+    "search_query": { "type": ["string", "null"] },
+    "device": { "enum": ["mobile", "desktop", "tablet", null] },
+    "country": { "type": ["string", "null"], "description": "Code ISO pays (TN, FR, IT, DE...)" }
+  }
+}

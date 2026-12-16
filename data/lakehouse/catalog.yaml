@@ -1,0 +1,49 @@
+# Catalogue de données du Data Lake Made in Tunisia (partie déclarative).
+# La partie technique (version Delta, nombre de lignes, schéma, date de mise à jour) est générée à chaque
+# exécution du pipeline dans s3a://lakehouse/_catalog/catalog.json et docs/data-catalog.md.
+#
+# Zones (bucket s3a://lakehouse) :
+#   raw          copie brute, jamais modifiée, append-only (+ _source, _ingested_at, _batch_id)
+#   staging      typée, dédoublonnée, PSEUDONYMISÉE (email → code, nom supprimé)
+#   curated      contrôlée qualité ; lignes rejetées dans quarantine/ avec leur motif
+#   consumption  agrégats prêts à l'emploi pour les équipes métier
+#
+# Passage d'une zone à l'autre : à chaque exécution de data/lakehouse/pipeline.py (batch), après le
+# chargement complet de la zone précédente. Les flux Kafka arrivent en raw en continu (stream_job.py).
+
+owners:
+  data-platform: "Squad data engineering (pipeline, qualité, catalogue)"
+  sales: "Équipe BI / marketing (analyst)"
+  logistics: "Équipe logistique"
+  catalog: "Équipe catalogue (catalog_manager)"
+
+datasets:
+  # ----------------------------------------------------------------- raw
+  raw/pg_customers:      {zone: raw, owner: data-platform, source: "PostgreSQL orders.customers (JDBC, lake_reader)", mode: batch, pii: [name, email], description: "Clients du site — contient des données personnelles, accès restreint à la plateforme"}
+  raw/pg_orders:         {zone: raw, owner: data-platform, source: "PostgreSQL orders.orders", mode: batch, description: "Commandes (toutes partitions mensuelles)"}
+  raw/pg_order_items:    {zone: raw, owner: data-platform, source: "PostgreSQL orders.order_items", mode: batch, description: "Lignes de commande"}
+  raw/pg_payments:       {zone: raw, owner: data-platform, source: "PostgreSQL payments.payments", mode: batch, description: "Paiements (simulés)"}
+  raw/pg_warehouses:     {zone: raw, owner: data-platform, source: "PostgreSQL inventory.warehouses", mode: batch, description: "Entrepôts et capacité"}
+  raw/mongo_catalog:     {zone: raw, owner: data-platform, source: "MongoDB market.catalog", mode: batch, description: "Catalogue produits ; attributes conservé en JSON"}
+  raw/order_events:      {zone: raw, owner: data-platform, source: "Kafka order-events", mode: streaming, description: "Événements commande (JSON brut + offset Kafka)"}
+  raw/clickstream_events: {zone: raw, owner: data-platform, source: "Kafka clickstream-events", mode: streaming, description: "Navigation (JSON brut + offset Kafka)"}
+  raw/stock_events:      {zone: raw, owner: data-platform, source: "Kafka stock-events", mode: streaming, description: "Mouvements de stock et livraisons"}
+  # ----------------------------------------------------------------- staging
+  staging/customers:     {zone: staging, owner: data-platform, source: raw/pg_customers, description: "customer_key = SHA-256(email + sel) ; nom et email supprimés (RGPD : minimisation)"}
+  staging/orders:        {zone: staging, owner: data-platform, source: raw/pg_orders, description: "Dernier batch, typé, dédoublonné sur order_id"}
+  staging/order_items:   {zone: staging, owner: data-platform, source: raw/pg_order_items}
+  staging/products:      {zone: staging, owner: catalog, source: raw/mongo_catalog}
+  staging/order_events:  {zone: staging, owner: data-platform, source: raw/order_events, description: "JSON parsé, dédoublonné sur event_id"}
+  staging/click_events:  {zone: staging, owner: data-platform, source: raw/clickstream_events}
+  staging/stock_events:  {zone: staging, owner: logistics, source: raw/stock_events}
+  # ----------------------------------------------------------------- curated
+  curated/orders:        {zone: curated, owner: sales, source: staging/orders, quality: [order_id non nul et unique, total_cents >= 0, status connu, currency TND/EUR]}
+  curated/order_items:   {zone: curated, owner: sales, source: staging/order_items, quality: [quantity > 0, unit_price_cents >= 0, order_id existe]}
+  curated/products:      {zone: curated, owner: catalog, source: staging/products, quality: [product_id unique, price_cents > 0, nom non vide]}
+  curated/customers:     {zone: curated, owner: sales, source: staging/customers, quality: [customer_key non nul, unique]}
+  curated/stock_state:   {zone: curated, owner: logistics, source: staging/stock_events, description: "Dernier état par (produit, entrepôt)", quality: [quantity >= 0, reserved <= quantity, capacity > 0]}
+  # ----------------------------------------------------------------- consumption
+  consumption/daily_sales_by_category: {zone: consumption, owner: sales, source: "curated/orders + order_items + products", description: "CA payé par jour et catégorie"}
+  consumption/sales_by_region:         {zone: consumption, owner: sales, source: "curated/order_items + products", description: "CA par région d'origine des pièces artisanales"}
+  consumption/warehouse_fill:          {zone: consumption, owner: logistics, source: curated/stock_state, description: "Taux de remplissage par entrepôt, statut near_saturation > 90 %"}
+  consumption/funnel_daily:            {zone: consumption, owner: sales, source: staging/click_events, description: "Sessions, paniers, passages en caisse, achats, taux d'abandon"}

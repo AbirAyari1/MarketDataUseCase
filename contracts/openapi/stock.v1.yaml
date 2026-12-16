@@ -1,0 +1,372 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Stock API
+  version: 1.0.0
+  description: |
+    Service Stock. Quantités par produit et par entrepôt (Tunis, Sfax, Nabeul).
+    Réserve et rend du stock pour la Saga des commandes. reserve et release sont idempotents par order_id.
+servers:
+  - url: http://localhost:8090/api
+  - url: http://localhost:8002
+security:
+  - bearerAuth: []
+paths:
+  /v1/stock:
+    get:
+      operationId: listStock
+      summary: Lister le stock (admin, analyst, logistics, catalog_manager)
+      parameters:
+        - name: low
+          in: query
+          description: Si true, seulement les produits sous leur seuil d'alerte.
+          schema: { type: boolean, default: false }
+        - name: warehouse_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StockLine' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createStock
+      summary: Initialiser le stock d'un nouveau produit (appelé par Catalogue — admin, service_account)
+      description: |
+        Pas de clé étrangère vers le catalogue : le product_id est vérifié par l'API Catalogue (produit actif).
+        Exception : quand l'appelant est le compte catalog-svc, propriétaire des product_id, il n'est pas revérifié.
+        Catalogue injoignable → 503 : aucun stock créé pour un produit non vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, warehouse_id, quantity]
+              properties:
+                product_id: { type: integer, minimum: 1 }
+                warehouse_id: { type: integer, minimum: 1 }
+                quantity: { type: integer, minimum: 0 }
+                low_threshold: { type: integer, minimum: 0, default: 3 }
+      responses:
+        '201':
+          description: Créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockLine' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Produit absent du catalogue ou archivé (PRODUCT_NOT_FOUND), ou entrepôt inconnu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            Le produit a déjà du stock dans cet entrepôt (STOCK_EXISTS), ou la quantité ferait dépasser la capacité
+            de l'entrepôt (WAREHOUSE_CAPACITY_EXCEEDED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/stock/{productId}:
+    get:
+      operationId: getStock
+      summary: Stock disponible d'un produit, tous entrepôts confondus
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, available, reserved, lines]
+                properties:
+                  product_id: { type: integer }
+                  available: { type: integer }
+                  reserved: { type: integer }
+                  lines:
+                    type: array
+                    items: { $ref: '#/components/schemas/StockLine' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteProductStock
+      summary: Supprimer le stock d'un produit supprimé du catalogue (compte catalog-svc seulement)
+      description: |
+        Appelé par le Catalogue (deleteProduct) pour un produit jamais commandé. Idempotent (0 ligne si déjà fait).
+        Publie stock_adjusted à quantité 0 pour chaque ligne avant de la supprimer. Absent de la gateway.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Lignes de stock supprimées.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, deleted_lines]
+                properties:
+                  product_id: { type: integer }
+                  deleted_lines: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Le produit a des réservations (il a été commandé) — PRODUCT_HAS_RESERVATIONS, rien n'est supprimé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/inventory/{productId}:
+    put:
+      operationId: setInventory
+      summary: Corriger la quantité d'un produit dans un entrepôt (admin, logistics, service_account)
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [warehouse_id, quantity]
+              properties:
+                warehouse_id: { type: integer }
+                quantity: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockLine' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Quantité inférieure au stock réservé (BELOW_RESERVED), ou hausse qui ferait dépasser la capacité de
+            l'entrepôt (WAREHOUSE_CAPACITY_EXCEEDED). Une baisse est toujours acceptée, même au-dessus de la capacité.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/stock/transfer:
+    post:
+      operationId: transferStock
+      summary: Transférer des unités d'un entrepôt à un autre (admin, logistics)
+      description: |
+        Une seule transaction : sortie de l'entrepôt de départ (événement stock_adjusted, delta négatif) et entrée
+        dans celui d'arrivée (delivery_received, delta positif). Seules les unités disponibles (non réservées)
+        partent ; la capacité de l'entrepôt d'arrivée est vérifiée. La ligne d'arrivée est créée si besoin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, from_warehouse_id, to_warehouse_id, quantity]
+              properties:
+                product_id: { type: integer, minimum: 1 }
+                from_warehouse_id: { type: integer, minimum: 1 }
+                to_warehouse_id: { type: integer, minimum: 1 }
+                quantity: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Transfert fait
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  product_id: { type: integer }
+                  quantity: { type: integer }
+                  source: { $ref: '#/components/schemas/StockLine' }
+                  destination: { $ref: '#/components/schemas/StockLine' }
+        '400':
+          description: Entrepôts de départ et d'arrivée identiques (SAME_WAREHOUSE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Pas assez d'unités disponibles au départ (INSUFFICIENT_STOCK) ou entrepôt d'arrivée plein (WAREHOUSE_CAPACITY_EXCEEDED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/stock/reserve:
+    post:
+      operationId: reserveStock
+      summary: Réserver le stock d'une commande, tout ou rien (orders-svc, admin)
+      description: |
+        Réservé au service Commandes (compte orders-svc), seul propriétaire des order_id, et à l'administrateur.
+        Tout autre compte technique reçoit 403 : le rôle service_account ne suffit pas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReservationRequest' }
+      responses:
+        '200':
+          description: Réservé (ou déjà réservé pour ce order_id — idempotent).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Produit sans aucune ligne de stock (PRODUCT_NOT_FOUND) — rien n'est réservé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Stock insuffisant pour au moins une ligne — rien n'est réservé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/stock/release:
+    post:
+      operationId: releaseStock
+      summary: Rendre le stock réservé d'une commande (compensation Saga, idempotent — orders-svc, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id]
+              properties:
+                order_id: { type: integer }
+      responses:
+        '200':
+          description: Rendu (ou déjà rendu).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/stock/commit:
+    post:
+      operationId: commitStock
+      summary: Paiement réussi — le stock réservé sort définitivement (orders-svc, admin, idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id]
+              properties:
+                order_id: { type: integer }
+      responses:
+        '200':
+          description: Confirmé (ou déjà confirmé).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Réservation déjà rendue.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/warehouses:
+    get:
+      operationId: listWarehouses
+      summary: Entrepôts avec taux de remplissage et statut (admin, analyst, logistics)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Warehouse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Introuvable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    StockLine:
+      type: object
+      required: [product_id, warehouse_id, quantity, reserved]
+      properties:
+        product_id: { type: integer }
+        warehouse_id: { type: integer }
+        warehouse_name: { type: string }
+        quantity: { type: integer, minimum: 0, description: Quantité physique. }
+        reserved: { type: integer, minimum: 0, description: Réservée par des commandes non finalisées. }
+        available: { type: integer, description: quantity - reserved }
+        low_threshold: { type: integer }
+        updated_at: { type: string, format: date-time, description: "Dernier mouvement de la ligne (quantité ou réservation)." }
+    ReservationRequest:
+      type: object
+      required: [order_id, items]
+      properties:
+        order_id: { type: integer }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: integer }
+              quantity: { type: integer, minimum: 1 }
+    Reservation:
+      type: object
+      required: [order_id, status]
+      properties:
+        order_id: { type: integer }
+        status: { type: string, enum: [reserved, released, committed] }
+    Warehouse:
+      type: object
+      required: [id, name, capacity_units, used_units, fill_rate, status]
+      properties:
+        id: { type: integer }
+        name: { type: string, example: Sfax }
+        capacity_units: { type: integer }
+        used_units: { type: integer }
+        fill_rate: { type: number, description: Pourcentage 0–100. }
+        status: { type: string, enum: [normal, near_saturation], description: near_saturation au-dessus de 90 %. }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: string }

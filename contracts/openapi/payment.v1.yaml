@@ -1,0 +1,198 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Payment API
+  version: 1.0.0
+  description: |
+    Service Paiement (simulé). Encaisse une commande en TND ou EUR.
+    Comme le mode test d'un prestataire (Stripe), le résultat dépend du numéro de carte (card_number), jamais du
+    montant (ADR-012). Cartes de test en base (payments.test_cards, migration 017) :
+    4242 4242 4242 4242 acceptée ; 4000 0000 0000 9995 refusée (CARD_DECLINED_INSUFFICIENT_FUNDS) ;
+    4000 0000 0000 9979 refusée (CARD_REPORTED_STOLEN, traitée comme fraude par Spark). Tout autre numéro valide est
+    refusé (CARD_UNKNOWN). Le numéro n'est ni enregistré ni journalisé : comparé par son empreinte SHA-256, seuls
+    les 4 derniers chiffres sont gardés (card_last4). Sans numéro (comptes techniques), le paiement est accepté.
+    Idempotent : la même Idempotency-Key renvoie le même paiement sans encaisser deux fois.
+servers:
+  - url: http://localhost:8090/api
+  - url: http://localhost:8003
+security:
+  - bearerAuth: []
+paths:
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Encaisser une commande (orders-svc, admin)
+      description: |
+        Réservé au service Commandes (compte orders-svc), propriétaire des order_id et des montants, et à
+        l'administrateur. Pas de clé étrangère vers orders : un autre compte technique reçoit 403.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Request-Deadline
+          in: header
+          required: false
+          description: |
+            Échéance de la demande, en secondes depuis 1970 (UTC). Envoyée par le service Commandes (envoi + 30 s).
+            Une NOUVELLE demande traitée après l'échéance est refusée (409 DEADLINE_EXCEEDED) sans rien écrire ;
+            un rejeu d'une demande déjà traitée renvoie le paiement existant. Le job de réconciliation attend plus
+            longtemps que l'échéance avant de conclure « aucun paiement » : aucun paiement ne peut apparaître après.
+          schema: { type: number, example: 1765486662.25 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, amount_cents, currency]
+              properties:
+                order_id: { type: integer, minimum: 1 }
+                amount_cents: { type: integer, minimum: 1 }
+                currency: { type: string, enum: [TND, EUR] }
+                card_number:
+                  type: string
+                  pattern: '^[0-9 -]{12,23}$'
+                  description: Numéro de carte (espaces et tirets acceptés), clé de Luhn vérifiée (400 sinon). Jamais enregistré.
+      responses:
+        '201':
+          description: Paiement traité. status = succeeded ou failed (le refus est un résultat métier, pas une erreur HTTP).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '200':
+          description: Idempotency-Key déjà vue — paiement existant renvoyé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Échéance dépassée (DEADLINE_EXCEEDED) — rien n'est encaissé ni enregistré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      operationId: findPaymentByKey
+      summary: Retrouver un paiement par sa clé d'idempotence (service_account, admin)
+      description: |
+        Lecture seule, n'encaisse jamais. Utilisée par le job de réconciliation du service Commandes quand la
+        réponse d'un POST /v1/payments s'est perdue : le paiement a-t-il eu lieu, et avec quel résultat ?
+      parameters:
+        - name: idempotency_key
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Paiement trouvé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Aucun paiement enregistré sous cette clé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/payments/{paymentId}:
+    get:
+      operationId: getPayment
+      summary: Lire un paiement (admin, service_account)
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Introuvable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/payments/{paymentId}/refund:
+    post:
+      operationId: refundPayment
+      summary: Rembourser un paiement réussi (admin)
+      description: |
+        Pour un client débité alors que sa commande a échoué (signalé par le contrôle de cohérence de nuit).
+        Idempotent : un paiement déjà remboursé est renvoyé tel quel (le premier motif est gardé). Rien n'est effacé :
+        statut refunded, date (refunded_at) et motif (refund_reason) pour l'audit.
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: Remboursé (ou déjà remboursé).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Paiement introuvable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Paiement non remboursable (PAYMENT_NOT_REFUNDABLE) — il n'a pas été encaissé (failed, pending).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Payment:
+      type: object
+      required: [id, order_id, amount_cents, currency, status, created_at]
+      properties:
+        id: { type: integer }
+        order_id: { type: integer }
+        amount_cents: { type: integer }
+        currency: { type: string, enum: [TND, EUR] }
+        status: { type: string, enum: [succeeded, failed, refunded] }
+        failure_reason: { type: string, nullable: true, enum: [CARD_DECLINED_INSUFFICIENT_FUNDS, CARD_REPORTED_STOLEN, CARD_UNKNOWN, null] }
+        card_last4: { type: string, nullable: true, example: '9995', description: 4 derniers chiffres de la carte (seule trace gardée) }
+        created_at: { type: string, format: date-time }
+        refunded_at: { type: string, format: date-time, nullable: true }
+        refund_reason: { type: string, nullable: true }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: string }

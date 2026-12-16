@@ -1,0 +1,312 @@
+BEGIN
+DROP INDEX
+                                                                                         QUERY PLAN                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=5220.38..5226.22 rows=50 width=24) (actual time=41.508..45.109 rows=50.00 loops=1)
+   Buffers: shared hit=2816
+   ->  Gather Merge  (cost=5220.38..5228.68 rows=71 width=24) (actual time=41.507..45.106 rows=50.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2816
+         ->  Sort  (cost=4220.36..4220.46 rows=41 width=24) (actual time=3.724..3.727 rows=16.67 loops=3)
+               Sort Key: orders.created_at DESC
+               Sort Method: quicksort  Memory: 29kB
+               Buffers: shared hit=2816
+               Worker 0:  Sort Method: quicksort  Memory: 25kB
+               Worker 1:  Sort Method: quicksort  Memory: 25kB
+               ->  Parallel Append  (cost=0.00..4219.26 rows=41 width=24) (actual time=0.282..3.686 rows=20.67 loops=3)
+                     Buffers: shared hit=2740
+                     ->  Seq Scan on orders_2025_11 orders_1  (cost=0.00..0.00 rows=1 width=24) (actual time=0.003..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2025_12 orders_2  (cost=0.00..0.00 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2026_01 orders_3  (cost=0.00..0.00 rows=1 width=24) (actual time=0.003..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2026_02 orders_4  (cost=0.00..0.00 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2026_03 orders_5  (cost=0.00..0.00 rows=1 width=24) (actual time=0.004..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2026_04 orders_6  (cost=0.00..0.00 rows=1 width=24) (actual time=0.004..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2026_12 orders_14  (cost=0.00..0.00 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_01 orders_15  (cost=0.00..0.00 rows=1 width=24) (actual time=0.004..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_02 orders_16  (cost=0.00..0.00 rows=1 width=24) (actual time=0.004..0.004 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_03 orders_17  (cost=0.00..0.00 rows=1 width=24) (actual time=0.005..0.005 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_04 orders_18  (cost=0.00..0.00 rows=1 width=24) (actual time=0.010..0.010 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_05 orders_19  (cost=0.00..0.00 rows=1 width=24) (actual time=0.005..0.005 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Seq Scan on orders_2027_06 orders_20  (cost=0.00..0.00 rows=1 width=24) (actual time=0.017..0.017 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                     ->  Parallel Index Scan using orders_default_created_at_idx on orders_default orders_21  (cost=0.12..8.20 rows=1 width=24) (actual time=0.006..0.006 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Index Searches: 1
+                           Buffers: shared hit=1
+                     ->  Parallel Seq Scan on orders_2026_10 orders_12  (cost=0.00..703.11 rows=1 width=24) (actual time=1.818..1.818 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 34695
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_07 orders_9  (cost=0.00..701.30 rows=1 width=24) (actual time=1.846..1.846 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 34449
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_08 orders_10  (cost=0.00..701.12 rows=1 width=24) (actual time=1.917..1.917 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 34424
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_09 orders_11  (cost=0.00..658.61 rows=1 width=24) (actual time=1.724..1.724 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 33403
+                           Buffers: shared hit=413
+                     ->  Parallel Seq Scan on orders_2026_06 orders_8  (cost=0.00..658.49 rows=1 width=24) (actual time=1.727..1.728 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 33386
+                           Buffers: shared hit=413
+                     ->  Parallel Seq Scan on orders_2026_11 orders_13  (cost=0.00..523.43 rows=30 width=24) (actual time=0.006..1.097 rows=62.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 16348
+                           Buffers: shared hit=403
+                     ->  Parallel Seq Scan on orders_2026_05 orders_7  (cost=0.00..264.85 rows=1 width=24) (actual time=0.837..0.837 rows=0.00 loops=1)
+                           Filter: (status = 'payment_failed'::text)
+                           Rows Removed by Filter: 13444
+                           Buffers: shared hit=166
+ Planning:
+   Buffers: shared hit=1577
+ Planning Time: 30.726 ms
+ Execution Time: 45.216 ms
+(76 lignes)
+
+CREATE INDEX
+ANALYZE
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=4.86..171.82 rows=50 width=24) (actual time=0.243..0.258 rows=50.00 loops=1)
+   Buffers: shared hit=39 read=19
+   ->  Merge Append  (cost=4.86..278.67 rows=82 width=24) (actual time=0.242..0.255 rows=50.00 loops=1)
+         Sort Key: orders.created_at DESC
+         Buffers: shared hit=39 read=19
+         ->  Index Scan using orders_2025_11_status_created_at_idx on orders_2025_11 orders_1  (cost=0.12..8.14 rows=1 width=24) (actual time=0.004..0.004 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2025_12_status_created_at_idx on orders_2025_12 orders_2  (cost=0.12..8.14 rows=1 width=24) (actual time=0.005..0.005 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2026_01_status_created_at_idx on orders_2026_01 orders_3  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2026_02_status_created_at_idx on orders_2026_02 orders_4  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2026_03_status_created_at_idx on orders_2026_03 orders_5  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2026_04_status_created_at_idx on orders_2026_04 orders_6  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2026_05_status_created_at_idx on orders_2026_05 orders_7  (cost=0.29..6.05 rows=1 width=24) (actual time=0.034..0.034 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=2
+         ->  Index Scan using orders_2026_06_status_created_at_idx on orders_2026_06 orders_8  (cost=0.41..6.18 rows=1 width=24) (actual time=0.028..0.028 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using orders_2026_07_status_created_at_idx on orders_2026_07 orders_9  (cost=0.41..6.18 rows=1 width=24) (actual time=0.028..0.028 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using orders_2026_08_status_created_at_idx on orders_2026_08 orders_10  (cost=0.41..6.18 rows=1 width=24) (actual time=0.029..0.029 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using orders_2026_09_status_created_at_idx on orders_2026_09 orders_11  (cost=0.41..6.18 rows=1 width=24) (actual time=0.028..0.028 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using orders_2026_10_status_created_at_idx on orders_2026_10 orders_12  (cost=0.41..6.18 rows=1 width=24) (actual time=0.028..0.028 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using orders_2026_11_status_created_at_idx on orders_2026_11 orders_13  (cost=0.29..127.29 rows=62 width=24) (actual time=0.023..0.033 rows=50.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=11 read=2
+         ->  Index Scan using orders_2026_12_status_created_at_idx on orders_2026_12 orders_14  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_01_status_created_at_idx on orders_2027_01 orders_15  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_02_status_created_at_idx on orders_2027_02 orders_16  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_03_status_created_at_idx on orders_2027_03 orders_17  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_04_status_created_at_idx on orders_2027_04 orders_18  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_05_status_created_at_idx on orders_2027_05 orders_19  (cost=0.12..8.14 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_2027_06_status_created_at_idx on orders_2027_06 orders_20  (cost=0.12..8.14 rows=1 width=24) (actual time=0.002..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+         ->  Index Scan using orders_default_status_created_at_idx on orders_default orders_21  (cost=0.12..5.89 rows=1 width=24) (actual time=0.003..0.003 rows=0.00 loops=1)
+               Index Cond: (status = 'payment_failed'::text)
+               Index Searches: 1
+               Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=245 read=21
+ Planning Time: 2.778 ms
+ Execution Time: 0.339 ms
+(93 lignes)
+
+DROP INDEX
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=8842.87..8842.88 rows=1 width=8) (actual time=68.713..73.540 rows=1.00 loops=1)
+   Buffers: shared hit=479 read=5262
+   ->  Gather  (cost=8842.66..8842.87 rows=2 width=8) (actual time=68.388..73.535 rows=3.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=479 read=5262
+         ->  Partial Aggregate  (cost=7842.66..7842.67 rows=1 width=8) (actual time=39.693..39.693 rows=1.00 loops=3)
+               Buffers: shared hit=479 read=5262
+               ->  Parallel Seq Scan on order_items  (cost=0.00..7820.69 rows=8785 width=4) (actual time=1.578..39.389 rows=6739.33 loops=3)
+                     Filter: (product_id = 17)
+                     Rows Removed by Filter: 126373
+                     Buffers: shared hit=479 read=5262
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.540 ms
+ Execution Time: 73.562 ms
+(16 lignes)
+
+CREATE INDEX
+ANALYZE
+                                                                           QUERY PLAN                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=646.39..646.40 rows=1 width=8) (actual time=2.858..2.858 rows=1.00 loops=1)
+   Buffers: shared hit=2 read=58
+   ->  Index Only Scan using idx_order_items_product_qty on order_items  (cost=0.42..595.64 rows=20300 width=4) (actual time=0.107..2.035 rows=20218.00 loops=1)
+         Index Cond: (product_id = 17)
+         Heap Fetches: 4
+         Index Searches: 1
+         Buffers: shared hit=2 read=58
+ Planning:
+   Buffers: shared hit=22 read=1
+ Planning Time: 2.038 ms
+ Execution Time: 2.880 ms
+(11 lignes)
+
+                                                                                         QUERY PLAN                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=1228.64..1228.65 rows=1 width=16) (actual time=7.978..7.979 rows=1.00 loops=1)
+   Buffers: shared hit=448
+   ->  Seq Scan on orders_2026_10 orders  (cost=0.00..1055.16 rows=34695 width=4) (actual time=0.024..5.811 rows=34695.00 loops=1)
+         Filter: ((created_at >= '2026-10-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-11-01 00:00:00+01'::timestamp with time zone) AND (status = 'delivered'::text))
+         Buffers: shared hit=448
+ Planning:
+   Buffers: shared hit=25 read=1
+ Planning Time: 0.640 ms
+ Execution Time: 8.004 ms
+(9 lignes)
+
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=6107.03..6107.04 rows=1 width=16) (actual time=60.837..64.856 rows=1.00 loops=1)
+   Buffers: shared hit=2741
+   ->  Gather  (cost=6106.81..6107.02 rows=2 width=16) (actual time=60.684..64.852 rows=3.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2741
+         ->  Partial Aggregate  (cost=5106.81..5106.82 rows=1 width=16) (actual time=27.676..27.679 rows=1.00 loops=3)
+               Buffers: shared hit=2741
+               ->  Parallel Append  (cost=0.00..5104.66 rows=430 width=4) (actual time=21.986..27.278 rows=11565.00 loops=3)
+                     Buffers: shared hit=2741
+                     ->  Seq Scan on orders_2025_11 orders_1  (cost=0.00..0.00 rows=1 width=4) (actual time=0.107..0.107 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2025_12 orders_2  (cost=0.00..0.00 rows=1 width=4) (actual time=0.060..0.060 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2026_01 orders_3  (cost=0.00..0.00 rows=1 width=4) (actual time=0.057..0.057 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2026_02 orders_4  (cost=0.00..0.00 rows=1 width=4) (actual time=0.057..0.057 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2026_03 orders_5  (cost=0.00..0.00 rows=1 width=4) (actual time=0.061..0.061 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2026_04 orders_6  (cost=0.00..0.00 rows=1 width=4) (actual time=0.084..0.084 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2026_12 orders_14  (cost=0.00..0.00 rows=1 width=4) (actual time=0.161..0.161 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_01 orders_15  (cost=0.00..0.00 rows=1 width=4) (actual time=0.157..0.157 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_02 orders_16  (cost=0.00..0.00 rows=1 width=4) (actual time=0.064..0.064 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_03 orders_17  (cost=0.00..0.00 rows=1 width=4) (actual time=0.087..0.087 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_04 orders_18  (cost=0.00..0.00 rows=1 width=4) (actual time=0.113..0.113 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_05 orders_19  (cost=0.00..0.00 rows=1 width=4) (actual time=0.095..0.095 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Seq Scan on orders_2027_06 orders_20  (cost=0.00..0.00 rows=1 width=4) (actual time=0.066..0.066 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                     ->  Parallel Bitmap Heap Scan on orders_default orders_21  (cost=4.13..8.14 rows=1 width=4) (actual time=0.494..0.494 rows=0.00 loops=1)
+                           Recheck Cond: (status = 'delivered'::text)
+                           Filter: (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text))
+                           Buffers: shared hit=2
+                           ->  Bitmap Index Scan on orders_default_status_created_at_idx  (cost=0.00..4.13 rows=1 width=0) (actual time=0.010..0.010 rows=0.00 loops=1)
+                                 Index Cond: (status = 'delivered'::text)
+                                 Index Searches: 1
+                                 Buffers: shared hit=2
+                     ->  Parallel Seq Scan on orders_2026_10 orders_12  (cost=0.00..856.18 rows=102 width=4) (actual time=0.037..4.877 rows=11565.00 loops=3)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_07 orders_9  (cost=0.00..853.28 rows=101 width=4) (actual time=6.651..6.651 rows=0.00 loops=2)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 17224
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_08 orders_10  (cost=0.00..852.99 rows=101 width=4) (actual time=12.981..12.981 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 34424
+                           Buffers: shared hit=448
+                     ->  Parallel Seq Scan on orders_2026_09 orders_11  (cost=0.00..805.98 rows=98 width=4) (actual time=12.663..12.663 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 33403
+                           Buffers: shared hit=413
+                     ->  Parallel Seq Scan on orders_2026_06 orders_8  (cost=0.00..805.78 rows=98 width=4) (actual time=12.763..12.763 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 33386
+                           Buffers: shared hit=413
+                     ->  Parallel Seq Scan on orders_2026_11 orders_13  (cost=0.00..596.06 rows=48 width=4) (actual time=6.840..6.840 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 16410
+                           Buffers: shared hit=403
+                     ->  Parallel Seq Scan on orders_2026_05 orders_7  (cost=0.00..324.16 rows=39 width=4) (actual time=5.616..5.616 rows=0.00 loops=1)
+                           Filter: ((status = 'delivered'::text) AND (to_char(created_at, 'YYYY-MM'::text) = to_char('2026-10-01 00:00:00+01'::timestamp with time zone, 'YYYY-MM'::text)))
+                           Rows Removed by Filter: 13444
+                           Buffers: shared hit=166
+ Planning:
+   Buffers: shared hit=53
+ Planning Time: 1.618 ms
+ Execution Time: 64.973 ms
+(75 lignes)
+
+ROLLBACK

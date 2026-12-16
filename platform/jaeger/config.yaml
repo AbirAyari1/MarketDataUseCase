@@ -1,0 +1,59 @@
+# Jaeger v2 (tout-en-un) : reçoit les traces OpenTelemetry des services et les affiche.
+# Lancé par scripts/start-monitoring.ps1 ; écoute uniquement en local (127.0.0.1), comme Prometheus et Grafana.
+#   OTLP HTTP  127.0.0.1:4318   ← les services (market_common.observability) envoient leurs traces ici
+#   Interface  http://127.0.0.1:16686
+# Stockage en mémoire : les traces sont perdues au redémarrage de Jaeger (suffisant pour diagnostiquer et la démo ;
+# en production : Elasticsearch, Cassandra ou ClickHouse).
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+  telemetry:
+    resource:
+      service.name: jaeger
+    metrics:
+      level: basic
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 14269
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 127.0.0.1:13133
+  jaeger_query:
+    storage:
+      traces: memstore
+    http:
+      endpoint: 127.0.0.1:16686
+    grpc:
+      endpoint: 127.0.0.1:16685
+  jaeger_storage:
+    backends:
+      memstore:
+        memory:
+          max_traces: 50000
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memstore

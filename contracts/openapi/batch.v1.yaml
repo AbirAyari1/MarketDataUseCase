@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Batch Engine API
+  version: 1.0.0
+  description: |
+    Moteur batch : ordonnanceur des traitements par lots de la plateforme (ADR-009).
+    Les jobs sont déclarés dans platform/batch/jobs.yaml :
+    - partition-maintenance : chaque jour à 01:00 ;
+    - backup : chaque jour à 01:30 ;
+    - lakehouse-pipeline : Spark, enchaîné après backup ;
+    - reco-graph-rebuild : chaque jour à 03:30.
+
+    Le moteur exécute un job à la fois et rattrape une exécution manquée quand la machine était éteinte.
+    Il réessaie après 1, 5 puis 15 minutes et coupe un job qui dépasse son délai.
+    Un job Spark met le streaming en pause, qui reprend sur son checkpoint.
+    Chaque exécution est historisée dans batch.job_runs, avec son journal dans logs/batch/<job>/.
+servers:
+  - url: http://localhost:8090/api
+  - url: http://localhost:8008
+security:
+  - bearerAuth: []
+paths:
+  /v1/batch/jobs:
+    get:
+      operationId: listJobs
+      summary: Jobs déclarés, leur état et la prochaine exécution (admin, analyst)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EngineState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/batch/jobs/{jobId}/run:
+    post:
+      operationId: runJob
+      summary: Lancer un job tout de suite (admin)
+      description: |
+        Le job est mis en file. Il démarre quand le job en cours se termine, car le moteur exécute un seul job à la fois.
+        Le déclencheur enregistré est manual:<user_id>, ce qui permet de savoir qui l'a lancé.
+        Les jobs enchaînés après lui (after) partent ensuite s'il réussit.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9-]+$' }
+      responses:
+        '202':
+          description: Job accepté et mis en file.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state, queued_at]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string, enum: [queued, running] }
+                  queued_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Job inconnu (code NOT_FOUND).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Le job est déjà en file ou en cours (code JOB_ALREADY_QUEUED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/batch/runs:
+    get:
+      operationId: listRuns
+      summary: Historique des exécutions, les plus récentes d'abord (admin, analyst)
+      parameters:
+        - name: job_id
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Run' }
+        '400':
+          description: Paramètre invalide (code VALIDATION_ERROR).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/batch/runs/{runId}/log:
+    get:
+      operationId: runLog
+      summary: Fin du journal d'une exécution (admin)
+      description: |
+        Réservé à l'admin, car un journal technique peut contenir des chemins ou des traces.
+        Le fichier lu doit se trouver sous logs/batch : aucun chemin arbitraire n'est servi.
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: lines
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2000, default: 200 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run_id, job_id, status, lines]
+                properties:
+                  run_id: { type: integer }
+                  job_id: { type: string }
+                  status: { $ref: '#/components/schemas/RunStatus' }
+                  lines: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Exécution ou journal introuvable (code NOT_FOUND).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    RunStatus:
+      type: string
+      enum: [running, succeeded, failed, timeout, skipped]
+    Run:
+      type: object
+      required: [id, job_id, trigger, attempt, status, started_at]
+      properties:
+        id: { type: integer }
+        job_id: { type: string }
+        trigger:
+          type: string
+          description: |
+            Déclencheur de l'exécution :
+            - schedule : planification ;
+            - catchup : rattrapage d'une exécution manquée ;
+            - retry : nouvel essai ;
+            - after:<job> : enchaînement après un autre job ;
+            - manual:<user_id> : lancement manuel.
+        attempt: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        duration_s: { type: [number, "null"] }
+        exit_code: { type: [integer, "null"] }
+        message: { type: [string, "null"], description: Dernière ligne utile du journal, ou la raison du refus (RAM, délai). }
+    Job:
+      type: object
+      required: [id, description, schedule, spark, retries, timeout_min, state]
+      properties:
+        id: { type: string }
+        description: { type: string }
+        schedule:
+          type: string
+          description: |
+            Planification du job : daily HH:MM, every Nm, every Nh, manual, ou après <job>.
+        after: { type: [string, "null"] }
+        spark: { type: boolean, description: Le job utilise Spark et met donc le streaming en pause. }
+        retries: { type: integer, minimum: 0 }
+        timeout_min: { type: integer, minimum: 1 }
+        state: { type: string, enum: [idle, queued, running, retry_scheduled] }
+        next_run_at: { type: [string, "null"], format: date-time }
+        last_success_at: { type: [string, "null"], format: date-time }
+        last_run:
+          oneOf:
+            - { $ref: '#/components/schemas/Run' }
+            - { type: 'null' }
+    EngineState:
+      type: object
+      required: [jobs, running, queued, free_memory_mb]
+      properties:
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+        running: { type: [string, "null"] }
+        queued: { type: array, items: { type: string } }
+        free_memory_mb: { type: integer }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: [string, "null"] }

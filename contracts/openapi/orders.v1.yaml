@@ -1,0 +1,413 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Orders API
+  version: 1.0.0
+  description: |
+    Service Commandes. Crée et lit les commandes et orchestre la Saga
+    (prix via Catalogue → réservation via Stock → paiement via Paiement ; si le paiement échoue, le stock est rendu).
+    Montants en centimes (unité mineure de la devise). Une commande et ses lignes sont enregistrées dans une seule transaction.
+    Rôle customer : un client crée ses commandes et ne lit que les siennes. Son identité vient du JWT
+    (lien compte ↔ fiche client par /v1/customers/me), jamais d'un identifiant envoyé dans la requête.
+servers:
+  - url: http://localhost:8090/api
+    description: Via l'API gateway
+  - url: http://localhost:8001
+    description: Service en direct (développement)
+security:
+  - bearerAuth: []
+tags:
+  - name: orders
+  - name: purchases
+    description: Export interne pour les autres services (jamais exposé par la gateway).
+paths:
+  /v1/orders:
+    post:
+      tags: [orders]
+      operationId: createOrder
+      summary: Créer une commande (rôles admin, service_account, customer)
+      description: |
+        admin / service_account : `customer_id` obligatoire. customer : `customer_id` facultatif, déduit du jeton ;
+        s'il est fourni et désigne un autre client → 403. Sans fiche client → 409 PROFILE_REQUIRED.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderCreate' }
+      responses:
+        '201':
+          description: Commande enregistrée. Le champ status vaut `paid` ou `payment_failed` (stock rendu).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '200':
+          description: Même Idempotency-Key déjà traitée — la commande existante est renvoyée, rien n'est réservé une deuxième fois.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '202':
+          description: |
+            Issue incertaine : status `pending`, stock gardé réservé. failure_reason vaut `PAYMENT_UNCERTAIN` (requête de
+            paiement partie, réponse perdue) ou `STOCK_COMMIT_UNCONFIRMED` (payé, mais sortie du stock non confirmée). Le job de réconciliation relit le paiement et passe la commande
+            en `paid` ou `payment_failed` (en général en moins d'une minute) : suivre GET /v1/orders/{orderId}.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Stock insuffisant (INSUFFICIENT_STOCK) — rien n'est réservé, la commande est conservée au statut cancelled ;
+            fiche client absente (PROFILE_REQUIRED) ; Idempotency-Key déjà utilisée pour un autre client (IDEMPOTENCY_KEY_REUSED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Un service dépendant est indisponible (circuit breaker ouvert).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      tags: [orders]
+      operationId: listOrders
+      summary: Lister les commandes récentes (admin, analyst, logistics, service_account ; customer → ses commandes uniquement)
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/OrderStatus' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Liste paginée, la plus récente d'abord.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderSummary' }
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/orders/{orderId}:
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: Lire une commande avec ses lignes (customer → 404 si la commande n'est pas la sienne)
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/orders/{orderId}/status:
+    patch:
+      tags: [orders]
+      operationId: updateOrderStatus
+      summary: Faire avancer une commande payée (preparing → shipped → delivered) — admin, logistics
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [preparing, shipped, delivered]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Transition interdite (ex. livrer une commande en échec de paiement).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/customers:
+    get:
+      tags: [orders]
+      operationId: listCustomers
+      summary: Lister les clients, sans email (admin, service_account)
+      parameters:
+        - name: country
+          in: query
+          schema: { type: string, pattern: '^[A-Z]{2}$' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, country]
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        city: { type: string, nullable: true }
+                        country: { type: string, example: TN }
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/customers/me:
+    get:
+      tags: [customers]
+      operationId: getMyProfile
+      summary: Fiche du client connecté (customer)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Fiche pas encore remplie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [customers]
+      operationId: saveMyProfile
+      summary: Créer ou modifier la fiche du client connecté (customer) — sans email, il reste dans le service Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 120 }
+                city: { type: string, nullable: true, maxLength: 80 }
+                country: { type: string, pattern: '^[A-Z]{2}$', default: TN }
+      responses:
+        '200':
+          description: Fiche enregistrée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/products/{productId}/usage:
+    get:
+      tags: [purchases]
+      operationId: getProductUsage
+      summary: Le produit a-t-il déjà été commandé ? (compte catalog-svc seulement)
+      description: |
+        Pour le Catalogue, avant de supprimer un produit : déjà commandé (au moins une ligne de commande, quel
+        qu'en soit le statut) → archivé, jamais supprimé. Aucune donnée de commande renvoyée. Absente de la gateway.
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, ordered, order_lines]
+                properties:
+                  product_id: { type: integer }
+                  ordered: { type: boolean }
+                  order_lines: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/purchases/snapshot:
+    get:
+      tags: [purchases]
+      operationId: getPurchasesSnapshot
+      summary: Photo cohérente des achats, pour le service Recommandations (compte reco-svc seulement)
+      description: |
+        Appel de service à service : route absente de la gateway (404 via :8090), compte technique reco-svc exigé
+        (tout autre compte, même service_account, reçoit 403).
+        Un service ne lit jamais la base d'un autre ; le service Recommandations obtient ici les achats
+        dont il construit son graphe (ADR-008), au lieu de lire le schéma orders.
+        Minimisation RGPD : ni client, ni montant ; seulement quels produits figurent dans quelle commande.
+        Statuts comptés comme achats : paid, preparing, shipped, delivered.
+        Lu dans une seule transaction REPEATABLE READ : toutes les lignes viennent de la même photo de la base,
+        prise à snapshot_at. Le consommateur Kafka ignore les order_paid antérieurs à cette heure.
+        Format compact (tableaux) pour ~200 000 commandes en une réponse (~6 Mo).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchasesSnapshot' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT émis par POST /v1/auth/login (claims sub, roles, exp). Valable 15 minutes.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Identifiant unique de la demande (UUID). Rejouer la même clé renvoie la même commande.
+      schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  responses:
+    BadRequest:
+      description: Requête invalide.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant pour cette action.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Ressource introuvable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Currency:
+      type: string
+      enum: [TND, EUR]
+    OrderStatus:
+      type: string
+      enum: [pending, paid, payment_failed, preparing, shipped, delivered, cancelled]
+    Customer:
+      type: object
+      required: [id, name, country]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string, nullable: true }
+        country: { type: string, example: TN }
+    OrderCreate:
+      type: object
+      required: [items]
+      properties:
+        customer_id:
+          type: integer
+          minimum: 1
+          description: Obligatoire pour admin et service_account ; facultatif pour customer (déduit du jeton).
+        currency: { $ref: '#/components/schemas/Currency' }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: integer, minimum: 1 }
+              quantity: { type: integer, minimum: 1, maximum: 100 }
+        card_number:
+          type: string
+          pattern: '^[0-9 -]{12,23}$'
+          description: |
+            Numéro de carte tapé par le client, transmis au service Paiement (payment.v1.yaml, ADR-012) ; clé de Luhn
+            vérifiée (400 VALIDATION_ERROR sinon). Obligatoire pour un client (400 CARD_REQUIRED), facultatif pour
+            admin et service_account (paiement accepté). Jamais enregistré sur la commande, ni journalisé, ni publié
+            dans Kafka : le job de réconciliation relit le paiement par sa clé, il ne repaie pas.
+    OrderItem:
+      type: object
+      required: [product_id, quantity, unit_price_cents]
+      properties:
+        product_id: { type: integer }
+        product_name: { type: string, description: Lu via l'API Catalogue (pas de jointure entre services). }
+        quantity: { type: integer }
+        unit_price_cents: { type: integer }
+    OrderSummary:
+      type: object
+      required: [id, customer_id, status, total_cents, currency, created_at]
+      properties:
+        id: { type: integer }
+        reference: { type: string, example: MIT-2026-000123 }
+        customer_id: { type: integer }
+        customer_name: { type: string }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        total_cents: { type: integer, minimum: 0 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        created_at: { type: string, format: date-time }
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OrderItem' }
+            failure_reason: { type: string, nullable: true }
+    PurchasesSnapshot:
+      type: object
+      required: [snapshot_at, orders, purchases]
+      properties:
+        snapshot_at: { type: string, format: date-time, description: Heure de la photo de la base (frontière avec Kafka). }
+        orders: { type: integer, minimum: 0, description: Nombre de commandes achetées dans la photo. }
+        purchases:
+          type: array
+          description: Une entrée par commande achetée, [order_id, created_at en secondes epoch, product_id distincts triés].
+          items:
+            type: array
+            prefixItems:
+              - { type: integer, description: order_id }
+              - { type: number, description: created_at (secondes depuis 1970, UTC) }
+              - { type: array, items: { type: integer }, minItems: 1, description: product_id distincts }
+            minItems: 3
+            maxItems: 3
+          example: [[1201, 1765400000.5, [12, 20, 58]]]
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: INSUFFICIENT_STOCK }
+        message: { type: string }
+        trace_id: { type: string, description: Identifiant OpenTelemetry pour retrouver la requête dans les logs. }

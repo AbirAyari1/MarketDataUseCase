@@ -1,0 +1,94 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Clickstream API
+  version: 1.0.0
+  description: |
+    Suivi de navigation de la boutique, servi par le service Catalogue (port 8004). L'interface Angular envoie
+    un événement à chaque consultation, recherche, ajout ou retrait du panier, passage en caisse et achat ;
+    le service le complète et le publie dans Kafka (topic `clickstream-events`, clé = `session_id`, schéma
+    `contracts/events/click_event.json`). Spark Streaming en tire le trafic par minute et les paniers abandonnés.
+
+    Ce que le navigateur envoie est réduit au strict nécessaire et rien de ce qu'il dit n'est cru sur parole :
+    - l'heure de l'événement est celle du serveur (une horloge de poste fausse ne décale pas les fenêtres Spark) ;
+    - la catégorie et le prix viennent du catalogue (MongoDB), pas du navigateur ;
+    - un produit inconnu ou retiré de la vente est refusé (404).
+
+    Données personnelles (ADR-011) : `session_id` est un identifiant aléatoire tiré par le navigateur, sans lien
+    avec le compte ; aucun jeton n'est envoyé, `customer_id` et `country` restent vides. Les comptes de
+    l'équipe interne ne sont pas suivis (filtré côté interface).
+
+    Livraison « au mieux » : un clic perdu si Kafka est arrêté ne fausse qu'une statistique, contrairement à une
+    commande (outbox transactionnel, ADR-010). La réponse 202 signifie « reçu », pas « écrit dans Kafka ».
+servers:
+  - url: http://localhost:8090/api
+    description: gateway NGINX (route publique, limitée à 5 événements/s par adresse IP, rafale de 20)
+  - url: http://127.0.0.1:8004
+paths:
+  /v1/events/clicks:
+    post:
+      operationId: trackClick
+      summary: Enregistrer un événement de navigation (public, sans jeton)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClickIn' }
+            examples:
+              ajoutPanier:
+                value: { session_id: 3f2a9c1e-7b4d-4e8a-9f10-2c6b5d8e1a47, event_type: add_to_cart, product_id: 12, quantity: 2, device: desktop }
+              recherche:
+                value: { session_id: 3f2a9c1e-7b4d-4e8a-9f10-2c6b5d8e1a47, event_type: search, search_query: kilim }
+      responses:
+        '202':
+          description: Événement reçu et transmis à Kafka (sans attendre l'accusé).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClickAccepted' }
+        '400':
+          description: |
+            Corps invalide (VALIDATION_ERROR) : type inconnu, session_id mal formé, quantité hors 1–100,
+            produit manquant pour product_view / add_to_cart / remove_from_cart / purchase, recherche vide pour search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Produit inconnu ou retiré de la vente (NOT_FOUND).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Trop d'événements depuis cette adresse (RATE_LIMITED, gateway).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  schemas:
+    ClickIn:
+      type: object
+      additionalProperties: false
+      required: [session_id, event_type]
+      properties:
+        session_id:
+          type: string
+          pattern: '^[A-Za-z0-9-]{8,64}$'
+          description: Identifiant aléatoire de la visite (UUID tiré par le navigateur), renouvelé après 30 min d'inactivité et après un achat.
+        event_type:
+          enum: [page_view, product_view, search, add_to_cart, remove_from_cart, checkout_started, purchase]
+        product_id: { type: [integer, 'null'], minimum: 1 }
+        quantity: { type: [integer, 'null'], minimum: 1, maximum: 100 }
+        search_query: { type: [string, 'null'], maxLength: 100 }
+        device: { enum: [mobile, desktop, tablet, null] }
+    ClickAccepted:
+      type: object
+      required: [event_id, event_time]
+      properties:
+        event_id: { type: string, format: uuid }
+        event_time: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string }
+        trace_id: { type: string }

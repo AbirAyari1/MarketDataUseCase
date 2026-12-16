@@ -1,0 +1,133 @@
+"""
+Made in Tunisia — Catalog API (GraphQL, v1), servie sur /v1/graphql.
+Données : MongoDB, collection `catalog`. Le lien avec PostgreSQL passe par productId (vérifié par le code, pas par une FK).
+Prix en centimes. Sécurité : même JWT que les API REST, contrôlé sur chaque requête et mutation.
+Lecture publique : products, product et categories sont accessibles sans jeton (visiteurs et rôle customer),
+limitées aux produits ACTIVE ; l'équipe interne voit aussi les produits archivés. Un jeton présent mais
+invalide est toujours refusé. Mutations : admin et catalog_manager uniquement.
+Erreurs d'accès renvoyées dans `errors[].extensions.code` : UNAUTHENTICATED (401) ou FORBIDDEN (403).
+"""
+
+scalar JSON
+scalar DateTime
+
+enum Currency {
+  TND
+  EUR
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+}
+
+type Product {
+  id: ID!
+  productId: Int!
+  name: String!
+  category: String!
+  priceCents: Int!
+  currency: Currency!
+  status: ProductStatus!
+  tags: [String!]!
+  description: String
+  "Région d'origine de la pièce (ex. Nabeul, Kairouan, Djerba)."
+  region: String
+  "Caractéristiques propres à la catégorie : { matiere, dimensions_cm } pour la poterie, { pointure } pour les babouches..."
+  attributes: JSON
+  "Photo du produit (URL http(s) ou chemin /api/v1/media/products/<id>.jpg, photo hébergée dans S3). Absente : l'interface affiche « Photo à venir »."
+  imageUrl: String
+  "Crédit de la photo (auteur, licence, source), à afficher quand la licence l'exige (CC BY, CC BY-SA). Remis à null si imageUrl est modifiée."
+  imageCredit: ImageCredit
+  "Stock disponible, lu via l'API Stock (résolveur optionnel, coûte un appel réseau)."
+  availableStock: Int
+  indexedAt: DateTime
+}
+
+type ImageCredit {
+  author: String!
+  license: String!
+  source: String!
+}
+
+type ProductPage {
+  items: [Product!]!
+  total: Int!
+}
+
+type Category {
+  name: String!
+  productCount: Int!
+}
+
+input ProductFilter {
+  category: String
+  search: String
+  status: ProductStatus = ACTIVE
+  region: String
+}
+
+input ProductCreateInput {
+  name: String!
+  category: String!
+  priceCents: Int!
+  currency: Currency = EUR
+  tags: [String!] = []
+  description: String
+  region: String
+  attributes: JSON
+  imageUrl: String
+  "Stock initial créé dans le service Stock (POST /v1/stock)."
+  initialStock: Int = 0
+  warehouseId: Int
+}
+
+input ProductUpdateInput {
+  name: String
+  category: String
+  priceCents: Int
+  tags: [String!]
+  description: String
+  region: String
+  attributes: JSON
+  "Chaîne vide : retire la photo."
+  imageUrl: String
+}
+
+enum DeleteOutcome {
+  "Jamais commandé : document, stock et photo supprimés"
+  DELETED
+  "Déjà commandé (au moins une ligne de commande, tout statut) : on ne le supprime pas, on l'archive"
+  ARCHIVED
+}
+
+"Résultat de deleteProduct"
+type DeleteProductResult {
+  productId: Int!
+  outcome: DeleteOutcome!
+  orderLines: Int!
+  message: String!
+}
+
+type Query {
+  "Lecture publique (visiteurs, customer : produits actifs) ; équipe interne : tous les statuts"
+  products(filter: ProductFilter, limit: Int = 20, offset: Int = 0): ProductPage!
+  product(productId: Int!): Product
+  categories: [Category!]!
+}
+
+type Mutation {
+  "Rôles : admin, catalog_manager"
+  createProduct(input: ProductCreateInput!): Product!
+  updateProduct(productId: Int!, input: ProductUpdateInput!): Product!
+  archiveProduct(productId: Int!): Product!
+  "Remet en vente un produit archivé (status ACTIVE). Son stock n'a pas été touché par l'archivage."
+  restoreProduct(productId: Int!): Product!
+  """
+  Supprimer un produit. Il est d'abord archivé (plus aucune commande possible), puis le service Commandes est
+  interrogé par son API : déjà commandé → reste archivé (ARCHIVED) ; jamais commandé → stock supprimé par l'API
+  Stock, photo retirée, document supprimé (DELETED). Le product_id n'est jamais réattribué.
+  Erreurs : NOT_FOUND, FORBIDDEN, DEPENDENCY_UNAVAILABLE (produit laissé archivé).
+  """
+  deleteProduct(productId: Int!): DeleteProductResult!
+}
