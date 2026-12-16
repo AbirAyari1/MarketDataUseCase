@@ -48,15 +48,30 @@ def customer_id(admin) -> int:
     return httpx.get(f"{ORDERS}/v1/customers", headers=admin, params={"limit": 1}).json()["items"][0]["id"]
 
 
+COMFORT_STOCK = 5  # marge pour ne pas vider les pièces rares d'un test à l'autre
+
+
+def refresh_stock(catalog) -> None:
+    """Relit le stock disponible : les scénarios précédents en ont consommé une partie."""
+    query = "{ products(limit: 100) { items { productId availableStock } } }"
+    items = httpx.post(f"{CATALOG}/v1/graphql", headers=login("TEST_ANALYST_EMAIL"), json={"query": query}, timeout=20).json()["data"]["products"]["items"]
+    live = {p["productId"]: p["availableStock"] for p in items}
+    for p in catalog:
+        p["availableStock"] = live.get(p["productId"], 0)
+
+
 def pick(catalog, *, max_price=None, min_price=None, min_stock=1):
-    for p in sorted(catalog, key=lambda p: p["priceCents"]):
-        if (p["availableStock"] or 0) < min_stock:
-            continue
-        if max_price is not None and p["priceCents"] > max_price:
-            continue
-        if min_price is not None and p["priceCents"] <= min_price:
-            continue
-        return p
+    refresh_stock(catalog)
+    candidates = [
+        p for p in sorted(catalog, key=lambda p: p["priceCents"])
+        if (max_price is None or p["priceCents"] <= max_price)
+        and (min_price is None or p["priceCents"] > min_price)
+    ]
+    # D'abord un produit bien approvisionné, sinon le premier qui suffit au scénario.
+    for floor in (max(min_stock, COMFORT_STOCK), min_stock):
+        for p in candidates:
+            if (p["availableStock"] or 0) >= floor:
+                return p
     pytest.skip("aucun produit en base ne correspond au scénario")
 
 
