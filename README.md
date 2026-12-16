@@ -1,7 +1,7 @@
-# Made in Tunisia — plateforme data e-commerce
+# Qallaline — plateforme data e-commerce
 
 Projet final du Mastère Data & Generative AI Engineering (Efrei). Plateforme data de bout en bout pour
-**Made in Tunisia**, une boutique en ligne d'artisanat tunisien (poterie de Nabeul, kilims de Kairouan,
+**Qallaline**, une maison d'artisanat tunisien en ligne (poterie de Nabeul, kilims de Kairouan,
 maroquinerie, bois d'olivier de Sfax, bijoux de Djerba), avec 3 entrepôts : Tunis, Sfax, Nabeul.
 
 Tout tourne **en local sous Windows, sans Docker** (choix justifié dans ADR-014). Backend Python (FastAPI), interface Angular.
@@ -59,7 +59,7 @@ décision (CAP/BASE), conséquences et plan B. Les versions détaillées (mesure
 ```powershell
 py -3.14 -m venv .venv
 .venv\Scripts\pip install -e libs\market_common
-.venv\Scripts\pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" pyjwt bcrypt httpx strawberry-graphql pymongo prometheus-client python-dotenv delta-spark confluent-kafka boto3 pyyaml pytest jsonschema
+.venv\Scripts\pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" pyjwt bcrypt httpx strawberry-graphql pymongo prometheus-client python-dotenv delta-spark confluent-kafka boto3 pyyaml pytest jsonschema markdown pypdf
 copy .env.example .env          # puis remplir les valeurs (mots de passe, clés, sel)
 .venv\Scripts\python db\migrate.py   # base Market vide créée au préalable : 000 crée schémas et tables de référence,
                                      # puis 001 → 015 ; structure + référentiels (rôles RBAC, 3 entrepôts), aucune donnée métier
@@ -195,7 +195,7 @@ tests/unit/      tests unitaires (JWT/RBAC, circuit breaker, cartes, moteur batc
 tests/e2e/       parcours complets via les API
 tests/integration/  reprise de la Saga et partitions, sur une base jetable (aucun service à lancer)
 platform/        jobs du moteur batch, configuration Kafka, Neo4j, Prometheus (collecte, règles d'alerte), Grafana (provisioning, tableau de bord)
-scripts/         lancement des briques, démonstrations
+scripts/         lancement des briques, démonstrations, génération des PDF de la documentation (build_pdf.py → docs/pdf/)
 ```
 
 ## Sécurité et données personnelles

@@ -1,1 +1,1 @@
-"""Code partagé par les microservices Made in Tunisia."""
+"""Code partagé par les microservices Qallaline."""

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Dashboard API
+  title: Qallaline — Dashboard API
   version: 1.0.0
   description: |
     API du tableau de bord (port 8006), lue par les onglets Vue d'ensemble, Logistique et Observabilité.

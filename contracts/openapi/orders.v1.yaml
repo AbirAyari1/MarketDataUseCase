@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Orders API
+  title: Qallaline — Orders API
   version: 1.0.0
   description: |
     Service Commandes. Crée et lit les commandes et orchestre la Saga

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Clickstream API
+  title: Qallaline — Clickstream API
   version: 1.0.0
   description: |
     Suivi de navigation de la boutique, servi par le service Catalogue (port 8004). L'interface Angular envoie

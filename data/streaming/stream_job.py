@@ -1,4 +1,4 @@
-"""Job Spark Structured Streaming de la plateforme Made in Tunisia.
+"""Job Spark Structured Streaming de la plateforme Qallaline.
 
 Lit les 3 topics Kafka et lance plusieurs requêtes de streaming, chacune avec son checkpoint :
 

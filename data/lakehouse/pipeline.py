@@ -342,7 +342,7 @@ def stage_catalog(spark) -> None:
     catalog = {"generated_at": datetime.now(timezone.utc).isoformat(), "batch_id": BATCH_ID, "owners": declared["owners"], "datasets": entries}
     _put_json(spark, "_catalog/catalog.json", catalog)
 
-    lines = ["# Catalogue de données — Made in Tunisia", "", f"Généré le {catalog['generated_at']} (batch `{BATCH_ID}`) par `data/lakehouse/pipeline.py`.", "",
+    lines = ["# Catalogue de données — Qallaline", "", f"Généré le {catalog['generated_at']} (batch `{BATCH_ID}`) par `data/lakehouse/pipeline.py`.", "",
              "| Jeu de données | Zone | Source | Responsable | Lignes | Version Delta | Mis à jour |", "|---|---|---|---|---|---|---|"]
     for e in entries:
         lines.append(f"| `{e['dataset']}` | {e['zone']} | {e.get('source', '')} | {e.get('owner', '')} | {e.get('rows', '—')} | {e.get('version', '—')} | {e.get('last_updated', 'absent')[:19]} |")

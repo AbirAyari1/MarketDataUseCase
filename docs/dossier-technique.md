@@ -1,4 +1,4 @@
-# Dossier technique — Made in Tunisia, plateforme data e-commerce
+# Dossier technique — Qallaline, plateforme data e-commerce
 
 **Projet final** · Mastère Spécialisé Data & Generative AI Engineering (Efrei) · Bloc 1 — Fondations techniques
 **Équipe** : Abir AYARI et Mohamed Aziz BEN SALEM · **Version** : 1.0 du 16/12/2026
@@ -27,7 +27,7 @@ Annexe A — Index des ADR · Annexe B — Index des contrats d'API · Annexe C 
 
 ## 1. Résumé
 
-Le sujet décrit **Market**, un acteur fictif du e-commerce. Nous l'avons incarné par **Made in Tunisia**, une
+Le sujet décrit **Market**, un acteur fictif du e-commerce. Nous l'avons incarné par **Qallaline**, une
 boutique en ligne d'artisanat tunisien (poterie de Nabeul, kilims de Kairouan, bois d'olivier de Sfax, bijoux de
 Djerba), avec trois entrepôts : Tunis, Sfax et Nabeul. Le jeu de données compte environ 204 000 commandes,
 405 000 lignes de commande, 450 clients et 63 produits.
@@ -51,7 +51,7 @@ et du flux Kafka**, jamais d'une valeur écrite à la main. Les choix sont argum
 
 ### 2.1 Le besoin métier
 
-L'équipe de Made in Tunisia doit pouvoir, depuis une seule application :
+L'équipe de Qallaline doit pouvoir, depuis une seule application :
 
 - voir les ventes de la journée en direct, et être alertée d'une rupture, d'une fraude ou d'un panier abandonné ;
 - suivre les commandes des clients et leur statut ;
@@ -454,9 +454,6 @@ contrôle de cohérence de nuit compare commandes, paiements et stock.
 ---
 
 ## 11. Difficultés rencontrées et arbitrages
-
-*Cette section rassemble les problèmes réels rencontrés pendant le projet. L'équipe la complète avec son propre
-retour d'expérience.*
 
 **Lignes orphelines dans le lake.** Au premier passage, les règles de qualité ont rejeté 10 lignes de commande sans
 commande. Cause : les tables étaient extraites l'une après l'autre pendant que des commandes arrivaient. Correction :

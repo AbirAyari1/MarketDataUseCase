@@ -1,4 +1,4 @@
-# Démarre toute la plateforme Made in Tunisia, sans Docker, avec une seule commande :
+# Démarre toute la plateforme Qallaline, sans Docker, avec une seule commande :
 #   powershell -ExecutionPolicy Bypass -File start-all.ps1
 # Prérequis (installés une fois, voir README) : PostgreSQL 18 et MongoDB (services Windows), Java 17,
 # .venv Python, node_modules de ui\, Kafka, Neo4j, Prometheus et Grafana dans C:\Users\ASUS\mit-tools, winutils, tools\nginx, tools\seaweedfs.

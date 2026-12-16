@@ -1,5 +1,5 @@
 """
-Made in Tunisia — Catalog API (GraphQL, v1), servie sur /v1/graphql.
+Qallaline — Catalog API (GraphQL, v1), servie sur /v1/graphql.
 Données : MongoDB, collection `catalog`. Le lien avec PostgreSQL passe par productId (vérifié par le code, pas par une FK).
 Prix en centimes. Sécurité : même JWT que les API REST, contrôlé sur chaque requête et mutation.
 Lecture publique : products, product et categories sont accessibles sans jeton (visiteurs et rôle customer),

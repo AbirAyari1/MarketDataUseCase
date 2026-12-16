@@ -27,7 +27,7 @@ from .service import OUTBOX, InventoryService, to_line_out
 SessionLocal = make_session_factory(pg_url("INVENTORY_DB_USER", "INVENTORY_DB_PASSWORD", "inventory_svc"))
 get_session = session_dependency(SessionLocal)
 
-app = create_app("inventory-service", "Made in Tunisia — Stock API", description="Stock par pièce et entrepôts")
+app = create_app("inventory-service", "Qallaline — Stock API", description="Stock par pièce et entrepôts")
 # Relais outbox : publie dans Kafka les événements écrits avec chaque mouvement de stock (ADR-010).
 relay = OutboxRelay(SessionLocal, OUTBOX, "inventory-service")
 

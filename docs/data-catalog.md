@@ -1,4 +1,4 @@
-# Catalogue de données — Made in Tunisia
+# Catalogue de données — Qallaline
 
 Généré le 2026-12-16T20:39:10.117209+00:00 (batch `20261216T203639-4efff5`) par `data/lakehouse/pipeline.py`.
 

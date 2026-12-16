@@ -53,7 +53,7 @@ class EngineOut(BaseModel):
 
 
 engine = Engine()
-app = create_app("batch-engine", "Made in Tunisia — Batch Engine API", description="Ordonnanceur des traitements par lots")
+app = create_app("batch-engine", "Qallaline — Batch Engine API", description="Ordonnanceur des traitements par lots")
 
 
 @app.on_event("startup")

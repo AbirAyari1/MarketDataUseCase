@@ -1,4 +1,4 @@
-"""Simulateur de trafic de la boutique Made in Tunisia.
+"""Simulateur de trafic de la boutique Qallaline.
 
 Chaque session : visite → produits consultés → (parfois) ajout au panier → (parfois) passage en caisse.
 - Les clics sont publiés dans Kafka (topic clickstream-events, clé = session_id).

@@ -64,7 +64,7 @@ consumer = OrderEventsConsumer(graph, loader)
 
 app = create_app(
     "recommendation-service",
-    "Made in Tunisia — Recommendations API",
+    "Qallaline — Recommendations API",
     description="Produits souvent achetés ensemble (graphe Neo4j alimenté par l'API Commandes et Kafka)",
 )
 

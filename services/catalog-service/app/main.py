@@ -77,7 +77,7 @@ repo = CatalogRepository()
 stock_client = StockClient()
 orders_client = OrdersClient()
 
-app = create_app("catalog-service", "Made in Tunisia — Catalog API", description="Catalogue artisanal (MongoDB + GraphQL)")
+app = create_app("catalog-service", "Qallaline — Catalog API", description="Catalogue artisanal (MongoDB + GraphQL)")
 
 
 @app.on_event("startup")

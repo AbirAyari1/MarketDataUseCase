@@ -15,7 +15,7 @@ from .service import AuthService
 SessionLocal = make_session_factory(pg_url("AUTH_DB_USER", "AUTH_DB_PASSWORD", "auth_svc"))
 get_session = session_dependency(SessionLocal)
 
-app = create_app("auth-service", "Made in Tunisia — Auth API", description="Login, JWT, rôles RBAC")
+app = create_app("auth-service", "Qallaline — Auth API", description="Login, JWT, rôles RBAC")
 router = APIRouter(prefix="/v1")
 
 

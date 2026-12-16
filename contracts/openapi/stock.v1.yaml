@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Stock API
+  title: Qallaline — Stock API
   version: 1.0.0
   description: |
     Service Stock. Quantités par produit et par entrepôt (Tunis, Sfax, Nabeul).

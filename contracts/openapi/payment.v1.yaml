@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Payment API
+  title: Qallaline — Payment API
   version: 1.0.0
   description: |
     Service Paiement (simulé). Encaisse une commande en TND ou EUR.

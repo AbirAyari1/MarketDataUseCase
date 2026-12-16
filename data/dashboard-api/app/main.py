@@ -36,7 +36,7 @@ _tokens = ServiceTokenProvider(SERVICE_URLS["auth"], env("DASHBOARD_SVC_API_KEY"
 stock_api = ResilientClient("dashboard-api", "inventory-service", SERVICE_URLS["inventory"], _tokens)
 catalog_api = ResilientClient("dashboard-api", "catalog-service", SERVICE_URLS["catalog"], _tokens)
 
-app = create_app("dashboard-api", "Made in Tunisia — Dashboard API", description="Indicateurs temps réel, alertes, logistique, santé")
+app = create_app("dashboard-api", "Qallaline — Dashboard API", description="Indicateurs temps réel, alertes, logistique, santé")
 router = APIRouter(prefix="/v1")
 
 VIEWERS = ("admin", "catalog_manager", "analyst", "logistics")

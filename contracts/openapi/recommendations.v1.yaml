@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Recommendations API
+  title: Qallaline — Recommendations API
   version: 1.0.0
   description: |
     Service Recommandations (bonus) : « Les clients qui ont acheté ceci ont aussi acheté… ».

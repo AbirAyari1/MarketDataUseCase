@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Made in Tunisia — Auth API
+  title: Qallaline — Auth API
   version: 1.0.0
   description: |
     Service d'authentification. Vérifie le mot de passe (haché bcrypt), émet un JWT de 15 minutes

@@ -20,7 +20,7 @@ from .service import OUTBOX, OrdersService, payments, stock
 SessionLocal = make_session_factory(pg_url("ORDERS_DB_USER", "ORDERS_DB_PASSWORD", "orders_svc"))
 get_session = session_dependency(SessionLocal)
 
-app = create_app("orders-service", "Made in Tunisia — Orders API", description="Commandes clients et Saga")
+app = create_app("orders-service", "Qallaline — Orders API", description="Commandes clients et Saga")
 
 # Job de réconciliation de la Saga (compensations non confirmées), en tâche de fond dans ce service.
 reconciler = Reconciler(SessionLocal, stock, payments, lambda session: OrdersService(session))

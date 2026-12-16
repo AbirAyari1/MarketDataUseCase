@@ -1,4 +1,4 @@
-# Catalogue de données du Data Lake Made in Tunisia (partie déclarative).
+# Catalogue de données du Data Lake Qallaline (partie déclarative).
 # La partie technique (version Delta, nombre de lignes, schéma, date de mise à jour) est générée à chaque
 # exécution du pipeline dans s3a://lakehouse/_catalog/catalog.json et docs/data-catalog.md.
 #

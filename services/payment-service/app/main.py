@@ -176,7 +176,7 @@ class PaymentService:
 SessionLocal = make_session_factory(pg_url("PAYMENTS_DB_USER", "PAYMENTS_DB_PASSWORD", "payments_svc"))
 get_session = session_dependency(SessionLocal)
 
-app = create_app("payment-service", "Made in Tunisia — Payment API", description="Paiement simulé TND/EUR")
+app = create_app("payment-service", "Qallaline — Payment API", description="Paiement simulé TND/EUR")
 router = APIRouter(prefix="/v1", tags=["payments"])
 
 
