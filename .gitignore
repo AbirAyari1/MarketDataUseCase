@@ -11,3 +11,5 @@ lake-data/
 backups/
 logs/
 tools/
+*.egg-info/
+.pytest_cache/

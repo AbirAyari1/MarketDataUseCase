@@ -1,7 +1,0 @@
-fastapi
-httpx
-pyjwt
-prometheus-client
-python-dotenv
-sqlalchemy
-psycopg[binary]
