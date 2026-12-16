@@ -1,0 +1,35 @@
+# Intégration continue : à chaque push et à chaque pull request.
+# - tests unitaires (sécurité JWT/RBAC, circuit breaker, cartes, moteur batch) et contrôle des contrats OpenAPI/GraphQL ;
+# - aucun secret n'est nécessaire : les tests unitaires fabriquent leur propre clé de test.
+# Les tests d'intégration (PostgreSQL jetable) et de bout en bout (plateforme lancée) se lancent sur le poste,
+# voir README « Tests ».
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: libs/market_common/pyproject.toml
+
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e libs/market_common pytest pyyaml
+
+      - name: Aucun secret dans le dépôt
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then echo "::error::fichier .env versionné"; exit 1; fi
+
+      - name: Tests unitaires et contrats
+        run: python -m pytest tests/unit -v

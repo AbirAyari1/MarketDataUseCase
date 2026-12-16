@@ -1,53 +1,44 @@
 # ADR-005 — API gateway NGINX, JWT et contrôle d'accès par rôle (RBAC)
 
 **Statut** : acceptée · **Volet** : 3 (plateforme & API) · **Date** : 15/11/2026
+· Version détaillée (rôle `customer`) : [details/](details/ADR-005-gateway-nginx-jwt-rbac-details.md)
 
 ## Contexte
-Une seule porte d'entrée pour l'interface et les équipes internes ; savoir **qui** appelle (401) et ce
-qu'il a **le droit** de faire (403) ; limiter les abus (brute force, rafales). Le port 8080 est déjà pris
-sur le poste ; pas de Docker.
+Il faut une seule porte d'entrée pour l'interface et les équipes internes, savoir **qui** appelle (sinon 401) et ce
+qu'il a **le droit** de faire (sinon 403), et limiter les abus (essais de mots de passe, rafales d'appels).
+Contraintes : le port 8080 est déjà pris sur le poste, et il n'y a pas de Docker.
 
 ## Options
 | Option | Pour | Contre |
 |---|---|---|
-| **NGINX** | Binaire Windows officiel, `auth_request`, `limit_req`, très léger | Vérification JWT déléguée (pas de module JWT natif en open source) |
-| Kong | Plugins JWT, rate limiting, admin API | Nécessite une base et en pratique Docker |
-| Traefik | Configuration dynamique | Middleware JWT payant ou externe |
+| **NGINX** | Binaire Windows officiel, `auth_request`, `limit_req`, très léger | Vérification du JWT déléguée (pas de module JWT natif en open source) |
+| Kong | Plugins JWT et limitation, API d'administration | Demande une base et, en pratique, Docker |
+| Traefik | Configuration dynamique | Contrôle JWT payant ou externe |
 
 ## Décision
 **NGINX 1.30 sur le port 8090.**
-- Authentification **à la gateway** : chaque appel `/api/v1/*` déclenche une sous-requête `auth_request`
-  vers `GET /v1/auth/verify` (signature + expiration du JWT) → 401 au format JSON commun sinon.
-- Autorisation **dans chaque service** : dépendance réutilisable `require_roles("analyst", "admin")`
-  (REST) et contrôle dans **chaque** résolveur GraphQL. Refus par défaut, chaque refus est journalisé.
-- JWT HS256 de **15 minutes** (claims `sub`, `roles`, `exp` — jamais d'email), jeton de renouvellement de 8 h ;
-  mots de passe **bcrypt** ; comptes techniques par **clé d'API** (`<compte>.<secret>`, hachée) échangée contre
-  un JWT court (`service_account`).
-- Limitation : 30 req/s par IP sur l'API, **10 req/min** sur la connexion (6e tentative rapide → 429).
-- 6 rôles : les 5 du sujet (`admin`, `catalog_manager`, `analyst`, `logistics`, `service_account`) et
-  `customer` (précision du sujet du 06/12/2026, voir ci-dessous).
+- **Authentification à la gateway** : chaque appel `/api/v1/*` passe d'abord par `GET /v1/auth/verify` (signature
+  et expiration du JWT). Sinon, 401 au format JSON commun.
+- **Autorisation dans chaque service** : dépendance réutilisable `require_roles("analyst", "admin")` en REST, et
+  contrôle dans chaque résolveur GraphQL. Refus par défaut, chaque refus est écrit dans les logs.
+- **JWT HS256 de 15 min**, avec `sub`, `roles` et `exp`, jamais d'email. Jeton de renouvellement de 8 h.
+  Mots de passe hachés avec **bcrypt**.
+- **Comptes techniques** : une clé d'API hachée, échangée contre un JWT court du rôle `service_account`.
+  Certaines routes n'acceptent qu'un service nommé (par exemple, seul `orders-svc` réserve du stock).
+- **Limitation** : 30 requêtes/s par adresse IP sur l'API, et 10 par minute sur la connexion (429 au-delà).
+- **Rôles** : les 5 du sujet, plus `customer` pour les clients de la boutique. `customer` ne se cumule pas avec
+  un rôle interne, et un client ne voit que ses propres commandes.
 
-## Complément — rôle `customer` (06/12/2026)
-Précision du sujet : l'équipe interne se connecte dès le début (sans jeton valide → 401 à la gateway) ;
-les clients consultent le site et le catalogue **sans compte** et ne s'identifient que pour **commander**.
-
-| Rôle `customer` | Comment c'est garanti |
-|---|---|
-| Lire le catalogue | Route `/api/v1/graphql` publique à la gateway (`auth_request` vers `verify?optional=true` : sans jeton → passe, jeton faux → 401). Les résolveurs de lecture ne montrent que les produits actifs hors équipe interne ; les mutations restent `admin`/`catalog_manager` (FORBIDDEN). |
-| Créer une commande | `POST /v1/orders` accepte `customer`. Le client est **déduit du JWT** (`orders.customers.user_id` = `sub`) ; un `customer_id` étranger → 403 ; sans fiche → 409 `PROFILE_REQUIRED`. |
-| Lire uniquement ses commandes | `GET /v1/orders` filtré côté serveur ; `GET /v1/orders/{id}` d'un autre client → **404** (on ne révèle pas son existence). Une `Idempotency-Key` d'un autre client → 409 (sinon la relecture renverrait sa commande). |
-
-- Même mécanisme que les autres : login → JWT, 401 à la gateway, 403 dans chaque service.
-- Compte client créé par `POST /v1/auth/register` (public, limité à 10/min comme le login). Le rôle est
-  **imposé** côté serveur (`customer`), jamais lu dans la requête ; `customer` ne se combine pas avec un rôle interne.
-- RGPD : l'email du client reste dans `auth.users` ; la fiche `orders.customers` ne garde que nom, ville, pays
-  et `user_id`. Dans le Data Lake, la clé client est le SHA-256 salé de l'email, ou de `user:<id>` sans email.
-- Lien compte ↔ fiche sans clé étrangère entre schémas (même principe que `product_id`), contrainte d'unicité.
+**CAP/BASE** : la sécurité choisit l'**exactitude**. Si le service Auth est arrêté, la gateway refuse l'appel plutôt
+que de le laisser passer sans vérification.
 
 ## Conséquences
-- Double contrôle volontaire : un service appelé directement (hors gateway) refuse aussi un jeton absent.
-- HS256 implique un secret partagé par les services ; en production : RS256 (clé privée seulement dans Auth).
-- Pas de révocation immédiate d'un JWT : durée courte (15 min) et rôles relus au renouvellement.
-- Tests : sans jeton 401, jeton invalide 401, analyst `POST /v1/orders` 403, même appel en admin 201,
-  catalogue anonyme 200, client : sa commande 201, commande d'un autre 404, routes internes 403
-  (`tests/e2e`). Plan B : Kong si la plateforme passe sur Kubernetes.
+- Double contrôle voulu : un service appelé directement, sans passer par la gateway, refuse aussi un jeton absent.
+- Risque : HS256 impose un secret partagé par les services. En production, on passerait à RS256, avec la clé privée
+  seulement dans Auth.
+- Pas de révocation immédiate d'un JWT : la durée courte (15 min) et la relecture des rôles au renouvellement
+  limitent ce risque.
+- Testé (`tests/e2e`) : sans jeton 401, jeton invalide 401, `analyst` qui fait `POST /v1/orders` 403, même appel
+  en `admin` 201, catalogue anonyme 200, commande d'un autre client 404.
+- **Plan B** : Kong ou Traefik si la plateforme passe sur Kubernetes. Les services ne changent pas, car leur
+  contrôle des rôles ne dépend pas de la gateway.

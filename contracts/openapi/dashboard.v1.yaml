@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: Made in Tunisia — Dashboard API
+  version: 1.0.0
+  description: |
+    API du tableau de bord (port 8006), lue par les onglets Vue d'ensemble, Logistique et Observabilité.
+    Aucun chiffre n'est écrit à la main :
+    - indicateurs du jour, trafic, alertes et état du stock : résultats du job Spark Streaming dans le schéma
+      `analytics` (rôle PostgreSQL `dashboard_svc`, lecture seule sauf l'acquittement d'une alerte) ;
+    - produits bientôt en rupture : API du service Stock (jamais ses tables), noms lus dans le Catalogue (GraphQL) ;
+    - santé : sondes `/health` des services et métriques du job Spark ; indicateurs : requêtes Prometheus.
+
+    Matrice des droits (ADR-005) : `admin`, `catalog_manager`, `analyst` et `logistics` lisent le tableau de bord ;
+    `service_account` n'y a pas accès. Seuls `admin` et `logistics` acquittent une alerte. Jeton absent ou invalide :
+    401 (gateway) ; rôle insuffisant : 403 (service). Les montants sont en centimes.
+servers:
+  - url: http://localhost:8090/api
+    description: gateway NGINX (JWT vérifié, 30 requêtes/s par adresse IP)
+  - url: http://127.0.0.1:8006
+security:
+  - bearerAuth: []
+tags:
+  - { name: dashboard, description: Vue d'ensemble — chiffres du jour (Spark Streaming) }
+  - { name: alerts, description: Alertes temps réel (rupture, fraude, panier abandonné, saturation…) }
+  - { name: logistics, description: Entrepôts et taux de remplissage }
+  - { name: observability, description: Santé de la plateforme }
+paths:
+  /v1/dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Chiffres du jour (admin, catalog_manager, analyst, logistics)
+      description: |
+        Commandes, chiffre d'affaires, panier moyen, taux d'échec de paiement et taux de rupture, depuis minuit (fuseau
+        métier). `compare` donne la même période du dernier jour d'activité des 30 derniers jours, ou null.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/dashboard/orders-per-hour:
+    get:
+      operationId: getOrdersPerHour
+      tags: [dashboard]
+      summary: Commandes heure par heure aujourd'hui, 24 entrées (heures 0 à 23)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 24
+                maxItems: 24
+                items: { $ref: '#/components/schemas/HourBucket' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/dashboard/orders-per-minute:
+    get:
+      operationId: getOrdersPerMinute
+      tags: [dashboard]
+      summary: Fenêtres Spark d'une minute sur les N dernières minutes
+      parameters:
+        - $ref: '#/components/parameters/Minutes'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OrderWindow' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/dashboard/traffic:
+    get:
+      operationId: getTraffic
+      tags: [dashboard]
+      summary: Trafic de la boutique par minute (clickstream)
+      parameters:
+        - $ref: '#/components/parameters/Minutes'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TrafficWindow' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/dashboard/low-stock:
+    get:
+      operationId: getLowStock
+      tags: [dashboard]
+      summary: Produits sous leur seuil d'alerte, dernier mouvement en tête
+      description: Lu via l'API Stock (source de vérité PostgreSQL) ; nom du produit lu dans le Catalogue (null s'il est injoignable).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LowStockLine' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502':
+          description: Lecture du stock impossible (service Stock en erreur).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/alerts:
+    get:
+      operationId: listAlerts
+      tags: [alerts]
+      summary: Dernières alertes, les plus récentes d'abord
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        - name: type
+          in: query
+          description: Filtre sur le type d'alerte.
+          schema: { $ref: '#/components/schemas/AlertType' }
+        - name: since_minutes
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10080 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/alerts/{alertId}/ack:
+    post:
+      operationId: acknowledgeAlert
+      tags: [alerts]
+      summary: Acquitter une alerte (admin, logistics). Idempotent.
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Alerte acquittée (ou déjà acquittée).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alert_id, acknowledged]
+                properties:
+                  alert_id: { type: string }
+                  acknowledged: { type: boolean, const: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/logistics/warehouses:
+    get:
+      operationId: getWarehouseFill
+      tags: [logistics]
+      summary: Taux de remplissage des entrepôts (admin, analyst, logistics)
+      description: |
+        Calculé à partir du flux Kafka `stock-events` (Spark → `analytics.stock_state`) : stock ÷ capacité.
+        `near_saturation` au-dessus du seuil (`threshold_pct`, 90 % par défaut).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WarehouseFillPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/platform/health:
+    get:
+      operationId: getPlatformHealth
+      tags: [observability]
+      summary: Statut OK ou dégradé de chaque service et du pipeline Kafka (admin, analyst, logistics, catalog_manager)
+      description: |
+        Service dégradé s'il ne répond pas sur `/health` ou répond en plus de 500 ms. Pipeline Kafka dégradé si le
+        job Spark ne répond pas, si le lag atteint 1 000 messages, ou si des messages attendent sans batch depuis 2 min.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ServiceHealth' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/platform/kpis:
+    get:
+      operationId: getPlatformKpis
+      tags: [observability]
+      summary: Indicateurs de la plateforme lus dans Prometheus (p95, erreurs, débit, Kafka)
+      description: Prometheus arrêté → `available` false et valeurs nulles, sans erreur.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformKpis' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT de 15 min rendu par `POST /v1/auth/login` (contrat auth.v1.yaml).
+  parameters:
+    Minutes:
+      name: minutes
+      in: query
+      description: Profondeur de la fenêtre, en minutes.
+      schema: { type: integer, minimum: 5, maximum: 360, default: 60 }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Introuvable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Paramètre hors limites.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Totals:
+      type: object
+      required: [orders, orders_paid, orders_failed, revenue_cents, average_basket_cents, payment_failure_rate]
+      properties:
+        orders: { type: integer, minimum: 0, description: Commandes créées. }
+        orders_paid: { type: integer, minimum: 0 }
+        orders_failed: { type: integer, minimum: 0 }
+        revenue_cents: { type: integer, minimum: 0 }
+        average_basket_cents: { type: integer, minimum: 0 }
+        payment_failure_rate: { type: number, minimum: 0, maximum: 100, description: Pourcentage. }
+    Summary:
+      allOf:
+        - $ref: '#/components/schemas/Totals'
+        - type: object
+          required: [date, stockout_rate, currency, source, compare]
+          properties:
+            date: { type: string, format: date }
+            last_update: { type: [string, 'null'], format: date-time, description: Dernière écriture du job Spark. }
+            stockout_rate: { type: number, minimum: 0, maximum: 100, description: Pourcentage de produits sans stock disponible. }
+            currency: { type: string, example: EUR }
+            source: { type: string }
+            compare:
+              oneOf:
+                - type: 'null'
+                - allOf:
+                    - $ref: '#/components/schemas/Totals'
+                    - type: object
+                      required: [date, is_yesterday, until]
+                      properties:
+                        date: { type: string, format: date }
+                        is_yesterday: { type: boolean }
+                        until: { type: string, pattern: '^\d{2}:\d{2}$', description: Heure de fin de la période comparée. }
+    HourBucket:
+      type: object
+      required: [hour, orders, paid, failed, revenue_cents]
+      properties:
+        hour: { type: integer, minimum: 0, maximum: 23 }
+        orders: { type: integer, minimum: 0 }
+        paid: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        revenue_cents: { type: integer, minimum: 0 }
+    OrderWindow:
+      type: object
+      required: [window_start, orders_created, orders_paid, orders_failed, revenue_cents]
+      properties:
+        window_start: { type: string, format: date-time }
+        orders_created: { type: integer, minimum: 0 }
+        orders_paid: { type: integer, minimum: 0 }
+        orders_failed: { type: integer, minimum: 0 }
+        revenue_cents: { type: integer, minimum: 0 }
+    TrafficWindow:
+      type: object
+      required: [window_start, events, sessions, add_to_cart, checkouts]
+      properties:
+        window_start: { type: string, format: date-time }
+        events: { type: integer, minimum: 0 }
+        sessions: { type: integer, minimum: 0 }
+        add_to_cart: { type: integer, minimum: 0 }
+        checkouts: { type: integer, minimum: 0 }
+    LowStockLine:
+      type: object
+      required: [product_id, warehouse_id, quantity, reserved, product_name]
+      description: Ligne de stock du contrat stock.v1.yaml (StockLine), complétée du nom du produit.
+      properties:
+        product_id: { type: integer }
+        warehouse_id: { type: integer }
+        warehouse_name: { type: string }
+        quantity: { type: integer, minimum: 0 }
+        reserved: { type: integer, minimum: 0 }
+        available: { type: integer }
+        low_threshold: { type: integer }
+        updated_at: { type: string, format: date-time }
+        product_name: { type: [string, 'null'] }
+    AlertType:
+      type: string
+      enum: [low_stock, payment_failure, payment_failure_spike, order_spike, abandoned_cart, warehouse_saturation, fraud_suspected]
+      description: Types autorisés par la contrainte de analytics.alerts (migrations 003 et 018).
+    Alert:
+      type: object
+      required: [alert_id, alert_type, severity, title, event_time, detected_at, acknowledged]
+      properties:
+        alert_id: { type: string, description: Identifiant déterministe (un batch rejoué ne crée pas de doublon). }
+        alert_type: { $ref: '#/components/schemas/AlertType' }
+        severity: { type: string, enum: [info, warning, critical] }
+        title: { type: string }
+        details: { type: [object, 'null'], additionalProperties: true }
+        event_time: { type: string, format: date-time, description: Heure de l'événement qui a déclenché l'alerte. }
+        detected_at: { type: string, format: date-time }
+        acknowledged: { type: boolean }
+        detection_delay_s: { type: [number, 'null'], description: detected_at − event_time, en secondes. }
+        product_name: { type: [string, 'null'] }
+    AlertPage:
+      type: object
+      required: [items, today_by_type]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Alert' }
+        today_by_type:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+          description: Nombre d'alertes du jour par type.
+    WarehouseFill:
+      type: object
+      required: [id, name, capacity_units, used_units, reserved_units, fill_rate, status]
+      properties:
+        id: { type: integer }
+        name: { type: string, example: Sfax }
+        capacity_units: { type: integer, minimum: 0 }
+        used_units: { type: integer, minimum: 0 }
+        reserved_units: { type: integer, minimum: 0 }
+        stock_lines: { type: integer, minimum: 0 }
+        low_stock_lines: { type: integer, minimum: 0 }
+        last_event: { type: [string, 'null'], format: date-time }
+        fill_rate: { type: number, minimum: 0, description: used_units ÷ capacity_units, en pourcentage. }
+        status: { type: string, enum: [normal, near_saturation] }
+    WarehouseFillPage:
+      type: object
+      required: [items, threshold_pct, source]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WarehouseFill' }
+        threshold_pct: { type: number, example: 90 }
+        source: { type: string }
+    ServiceHealth:
+      type: object
+      required: [service, status]
+      properties:
+        service: { type: string, example: orders-service }
+        status: { type: string, enum: [ok, degraded] }
+        latency_ms: { type: number, description: Temps de réponse de la sonde (services). }
+        freshness_s: { type: [number, 'null'], description: Âge de la dernière écriture Spark (kafka-pipeline). }
+        kafka_lag: { type: [integer, 'null'], description: Messages en attente (kafka-pipeline). }
+    PlatformKpis:
+      type: object
+      required: [available, objectives, window]
+      properties:
+        available: { type: boolean, description: false si Prometheus ne répond pas. }
+        api_latency_p95_ms: { type: [number, 'null'] }
+        slowest_service:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [service, latency_p95_ms]
+              properties:
+                service: { type: string }
+                latency_p95_ms: { type: number }
+        api_error_rate_pct: { type: [number, 'null'] }
+        api_requests_per_second: { type: [number, 'null'] }
+        kafka_messages_per_second: { type: [number, 'null'] }
+        kafka_by_topic:
+          type: object
+          additionalProperties: { type: number }
+        kafka_lag: { type: [integer, 'null'] }
+        objectives:
+          type: object
+          properties:
+            latency_p95_ms: { type: number }
+            error_rate_pct: { type: number }
+            kafka_lag: { type: number }
+        window: { type: string }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        trace_id: { type: string }

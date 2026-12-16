@@ -1,11 +1,11 @@
 {
-  "batch_id": "20261216T173227-62edca",
-  "run_at": "2026-12-16T17:34:58.754277+00:00",
+  "batch_id": "20261216T203639-4efff5",
+  "run_at": "2026-12-16T20:38:35.793931+00:00",
   "datasets": [
     {
       "dataset": "orders",
-      "total": 203955,
-      "valid": 203955,
+      "total": 203970,
+      "valid": 203970,
       "rejected": 0,
       "failures_by_rule": {
         "order_id_not_null": 0,
@@ -20,8 +20,8 @@
     },
     {
       "dataset": "order_items",
-      "total": 405018,
-      "valid": 405018,
+      "total": 405034,
+      "valid": 405034,
       "rejected": 0,
       "failures_by_rule": {
         "quantity_positive": 0,
@@ -46,8 +46,8 @@
     },
     {
       "dataset": "customers",
-      "total": 450,
-      "valid": 450,
+      "total": 452,
+      "valid": 452,
       "rejected": 0,
       "failures_by_rule": {
         "customer_key_not_null": 0,

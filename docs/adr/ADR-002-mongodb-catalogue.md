@@ -23,6 +23,9 @@ l'équipe catalogue. Chaque écran a besoin de champs différents.
 - **API GraphQL** (Strawberry) plutôt que REST pour ce service : l'écran demande exactement les champs
   qu'il affiche ; le champ `availableStock` n'appelle l'API Stock **que s'il est demandé**.
 
+**CAP/BASE** : le catalogue privilégie la **disponibilité** (lu par toute la boutique) avec une cohérence forte sur
+un document. Le stock affiché, lu dans PostgreSQL au moment de la requête, reste la seule valeur qui doit être exacte.
+
 ## Conséquences
 - Aucune contrainte entre MongoDB et PostgreSQL : le service Commandes vérifie l'existence et le statut
   (`ACTIVE`) du produit via GraphQL avant d'enregistrer la commande ; il **relit le prix** au lieu de le

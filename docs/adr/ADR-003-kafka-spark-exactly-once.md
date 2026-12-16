@@ -18,7 +18,7 @@ abandonnés. Chaque commande doit être **comptée une seule fois**, même aprè
 **Kafka 4.4 (KRaft, sans ZooKeeper) + Spark 4.2 Structured Streaming**, micro-batch de 5 s.
 - Topics : `order-events` (clé `order_id`, 3 partitions), `clickstream-events` (clé `session_id`, 6),
   `stock-events` (clé `warehouse_id`, 3 — un entrepôt = une partition, ordre garanti par entrepôt).
-- Producteurs **idempotents** (`enable.idempotence`, `acks=all`), événements publiés **après** le commit.
+- Producteurs **idempotents** (`enable.idempotence`, `acks=all`), événements publiés par l'**outbox transactionnel** (ADR-010) : jamais perdus si Kafka est arrêté.
 - Fenêtre fixe de 1 min, **watermark 2 min** (retard maximum accepté), dédoublonnage par `event_id` ;
   fenêtre de **session** pour les paniers abandonnés (2 min en démo, 30 min en production).
 
@@ -28,6 +28,9 @@ avant de valider un micro-batch ; (2) après une panne, Spark rejoue le batch no
 déterministe (`ON CONFLICT DO NOTHING`), sink Delta transactionnel. Rejouer = même résultat.
 **Vérifié** : job tué pendant un trafic continu puis relancé → 175 événements `order_created` dans Kafka,
 175 comptés par Spark, aucune perte ni doublon.
+
+**CAP/BASE** : les chiffres temps réel sont **cohérents à terme** (BASE, quelques secondes de retard), mais exacts
+une fois calculés : ni perte ni doublon. Kafka garde les messages tant que Spark est arrêté (disponibilité de l'ingestion).
 
 ## Conséquences
 - Latence de bout en bout de quelques secondes (micro-batch 5 s + watermark pour les fenêtres) : adapté aux

@@ -1,61 +1,48 @@
 # ADR-004 — Lakehouse Delta Lake sur stockage objet S3 (SeaweedFS), 4 zones
 
-**Statut** : acceptée · **Volet** : 4 (logistique — Data Lake) · **Date** : 15/11/2026
+**Statut** : acceptée · **Volet** : 2 (Data Lake & Lakehouse) · **Date** : 15/11/2026
+· Version détaillée (exception de lecture, mesures) : [details/](details/ADR-004-lakehouse-delta-seaweedfs-details.md)
 
 ## Contexte
-Il faut unifier l'analytique (ventes par catégorie et par région, conversion, remplissage des entrepôts)
-sans charger les bases transactionnelles, garder l'historique, tracer chaque donnée et protéger les
-données personnelles. Le sujet impose un stockage objet (MinIO ou S3), pas un dossier local.
+Il faut une analytique unifiée (ventes par catégorie et région, conversion, remplissage des entrepôts) sans
+charger les bases transactionnelles, avec l'historique des données, leur traçabilité et la protection des données
+personnelles. Le sujet impose un stockage objet (MinIO ou S3), pas un dossier local. Poste Windows, sans Docker.
 
 ## Options
-**Stockage objet**
 | Option | Pour | Contre |
 |---|---|---|
-| MinIO | Référence du sujet | **Plus de binaires publiés** (HTTP 410 sur dl.min.io) : impossible à installer sans Docker |
-| **SeaweedFS** (API S3) | Exécutable Windows officiel, compatible S3, authentification par clés | Moins connu ; ports par défaut en conflit (8080) |
+| MinIO | Référence du sujet | Plus de binaires publiés (HTTP 410) : impossible à installer sans Docker |
+| **SeaweedFS** (API S3) | Exécutable Windows officiel, compatible S3, clés d'accès | Moins connu ; port 8080 par défaut déjà pris |
 | AWS S3 | Service managé | Hors local, coûts, données personnelles hors du poste |
 
-**Format de table** : **Delta Lake** (historique, transactions ACID, RESTORE) vs Apache Iceberg (plus
-multi-moteurs) vs Parquet seul (pas de transaction : une écriture interrompue laisse des fichiers à moitié).
+Format de table : **Delta Lake** (historique, ACID, `RESTORE`) contre Apache Iceberg (plus multi-moteurs, mais
+moins intégré à Spark sur ce poste) et Parquet seul (sans transaction, une écriture interrompue laisse des fichiers
+à moitié écrits).
 
 ## Décision
-**SeaweedFS (API S3 sur le port 9000, bucket `lakehouse`) + Delta Lake 4.4 + Spark 4.2** via `s3a://`.
-Zones et passage de l'une à l'autre (`data/lakehouse/pipeline.py`) :
-1. **raw** — copie brute append-only + `_source`, `_ingested_at`, `_batch_id`. Batch : PostgreSQL (JDBC,
-   rôle `lake_reader` en lecture seule, **date de coupure commune** à toutes les tables) et MongoDB.
-   Streaming : les 3 topics Kafka en continu (`stream_job.py`).
-2. **staging** — typé, dédoublonné, **pseudonymisé** : email → `SHA-256(email + sel)`, nom supprimé (RGPD).
-3. **curated** — règles qualité automatiques ; lignes en erreur en `quarantine/` avec les règles violées.
-4. **consumption** — agrégats métier pour les équipes.
-Catalogue : `catalog.yaml` (source, responsable, description) + génération automatique (version Delta,
-lignes, colonnes, date) dans `s3a://lakehouse/_catalog/catalog.json` et `docs/data-catalog.md`.
+**SeaweedFS (S3 sur le port 9000, bucket `lakehouse`) + Delta Lake 4.4 + Spark 4.2**, accès en `s3a://`.
+Passage d'une zone à l'autre (`data/lakehouse/pipeline.py`) :
+1. **raw** : copie brute en ajout seul, avec `_source`, `_ingested_at` et `_batch_id`. Batch depuis PostgreSQL
+   (rôle `lake_reader` en lecture seule, même date de coupure pour toutes les tables) et MongoDB ; streaming
+   depuis les 3 topics Kafka.
+2. **staging** : typé, dédoublonné, **pseudonymisé** (email → SHA-256 salé, nom supprimé).
+3. **curated** : règles qualité automatiques (vide, doublon, valeurs normales) ; les lignes en erreur partent en
+   `quarantine/` avec les règles violées.
+4. **consumption** : agrégats pour les équipes (`warehouse_fill`, ventes, entonnoir).
 
-## Exception à la règle « un service ne lit jamais les données d'un autre »
-Les services ne lisent que leur schéma et s'appellent par API (ADR-005, ADR-006, ADR-008). L'ingestion batch,
-elle, lit directement `orders`, `inventory` et `payments` avec le rôle `lake_reader`. **Ce n'est pas un service
-qui lit les données d'un autre** : c'est la plateforme data qui extrait, comme le ferait un réplica analytique
-ou un outil de capture des changements (CDC). Rien ne se sert de ces lectures pour répondre à une requête.
+Catalogue : `catalog.yaml` (source, responsable) complété automatiquement (version Delta, lignes, date) dans
+`_catalog/catalog.json` et `docs/data-catalog.md`.
 
-Pourquoi pas les API des services :
-- **Volume** : 200 000 commandes et leurs lignes à chaque passage ; des API paginées conçues pour l'interface
-  chargeraient les services en production pour un besoin d'analyse.
-- **Cohérence** : une **date de coupure commune** à toutes les tables évite les lignes orphelines (défaut réel
-  trouvé au premier run, voir plus bas) ; des appels successifs à 3 API ne donnent pas une photo commune.
-- **Brut** : la zone raw garde les colonnes telles quelles, y compris celles qu'aucune API n'expose.
-
-Bornes qui gardent l'exception sous contrôle :
-- Rôle **en lecture seule** (`default_transaction_read_only`) et **sans accès au schéma `auth`** (comptes, mots de passe).
-- Seul le pipeline Lakehouse et le contrôle de cohérence (ADR-009) utilisent ce rôle ; **aucun microservice**.
-- La pseudonymisation a lieu dès la zone staging (email haché salé, nom supprimé).
-- Le couplage au schéma est assumé et visible : un changement de colonne casse l'ingestion, ce que les règles
-  qualité et le job `lakehouse-pipeline` en échec (alerte `BatchJobFailed`) signalent dès la nuit suivante.
-- Évolution prévue à plus grande échelle : réplica PostgreSQL dédié à l'analyse, ou CDC (Debezium → Kafka),
-  pour ne plus lire la base de production.
+**CAP/BASE** : le lake est une copie analytique, **cohérente à terme** (BASE). Les chiffres ont jusqu'à un jour de
+retard en batch et 30 s en streaming. L'exactitude immédiate reste dans PostgreSQL.
 
 ## Conséquences
 - Retour arrière démontré (`time_travel.py`) : un lot erroné écrase la table, `RESTORE` revient à la version saine.
-- La qualité a détecté un vrai défaut au 1er run : 10 lignes de commande orphelines (extraction non cohérente
-  pendant que des commandes arrivaient) → corrigé par une date de coupure commune.
-- Le sel de pseudonymisation est un secret (`.env`) : le changer casserait les jointures historiques.
-- Petits fichiers : le streaming écrit toutes les 30 s → prévoir `OPTIMIZE` / compaction quotidienne.
-- Plan B : basculer vers MinIO ou S3 ne change que l'endpoint et les clés (`S3_ENDPOINT`), le code est le même.
+- Au premier passage, la qualité a trouvé 10 lignes de commande orphelines (extraction faite pendant que des
+  commandes arrivaient). Corrigé par une date de coupure commune.
+- Exception assumée : l'ingestion lit les schémas des services, en lecture seule et sans accès à `auth`, comme le
+  ferait un réplica analytique. Aucun microservice ne le fait (détails dans la version longue).
+- Risques : le sel de pseudonymisation est un secret, et le changer casse les jointures historiques ; le streaming
+  écrit beaucoup de petits fichiers, d'où une compaction (`OPTIMIZE`) à prévoir.
+- **Plan B** : passer à MinIO ou à AWS S3 ne change que `S3_ENDPOINT` et les clés. À grande échelle, un réplica
+  PostgreSQL ou la capture des changements (Debezium) remplacerait la lecture de la base de production.

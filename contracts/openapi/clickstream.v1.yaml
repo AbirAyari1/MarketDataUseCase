@@ -23,6 +23,9 @@ servers:
   - url: http://localhost:8090/api
     description: gateway NGINX (route publique, limitée à 5 événements/s par adresse IP, rafale de 20)
   - url: http://127.0.0.1:8004
+# Route publique : aucun jeton exigé (security: []). Le schéma bearerAuth est déclaré car la gateway contrôle tout de
+# même un jeton s'il est envoyé : un jeton faux ou expiré donne 401 (auth_request en mode optionnel, ADR-005).
+security: []
 paths:
   /v1/events/clicks:
     post:
@@ -63,6 +66,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Facultatif sur cette route. S'il est présent, il doit être valide (sinon 401 à la gateway).
   schemas:
     ClickIn:
       type: object

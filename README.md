@@ -4,7 +4,8 @@ Projet final du Mastère Data & Generative AI Engineering (Efrei). Plateforme da
 **Made in Tunisia**, une boutique en ligne d'artisanat tunisien (poterie de Nabeul, kilims de Kairouan,
 maroquinerie, bois d'olivier de Sfax, bijoux de Djerba), avec 3 entrepôts : Tunis, Sfax, Nabeul.
 
-Tout tourne **en local sous Windows, sans Docker**. Backend Python (FastAPI), interface Angular.
+Tout tourne **en local sous Windows, sans Docker** (choix justifié dans ADR-014). Backend Python (FastAPI), interface Angular.
+Dossier technique : [`docs/dossier-technique.md`](docs/dossier-technique.md).
 
 ## Architecture
 
@@ -35,7 +36,8 @@ Tout tourne **en local sous Windows, sans Docker**. Backend Python (FastAPI), in
 | Moteur batch | Ordonnanceur de jobs déclarés dans un fichier : partitions (01:00), contrôle de cohérence commandes / paiements / stock (01:15), sauvegarde (01:30), pipeline Lakehouse Spark enchaîné après la sauvegarde, rechargement du graphe (03:30). File unique, rattrapage au démarrage, nouveaux essais, pause du streaming pendant Spark, historique en base, alertes, panneau dans l'onglet Observabilité | `services/batch-engine/`, `platform/batch/jobs.yaml`, `contracts/openapi/batch.v1.yaml`, ADR-009 |
 | Bonus. Recommandations | « Les clients qui ont acheté ceci ont aussi acheté… » : graphe **Neo4j** chargé par l'API du service Commandes puis tenu à jour par Kafka (~1 s), score cosinus pondéré par l'ancienneté, aucune donnée client dans le graphe | `services/recommendation-service/`, `contracts/openapi/recommendations.v1.yaml`, ADR-008 |
 
-Les choix sont argumentés dans **`docs/adr/`** (ADR-001 à ADR-012).
+Les choix sont argumentés dans **`docs/adr/`** (ADR-001 à ADR-014), une fiche d'une page par décision : contexte, options,
+décision (CAP/BASE), conséquences et plan B. Les versions détaillées (mesures, incidents) sont dans `docs/adr/details/`.
 
 ## Prérequis (installés une fois)
 
@@ -57,7 +59,7 @@ Les choix sont argumentés dans **`docs/adr/`** (ADR-001 à ADR-012).
 ```powershell
 py -3.14 -m venv .venv
 .venv\Scripts\pip install -e libs\market_common
-.venv\Scripts\pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" pyjwt bcrypt httpx strawberry-graphql pymongo prometheus-client python-dotenv delta-spark confluent-kafka boto3 pyyaml pytest
+.venv\Scripts\pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" pyjwt bcrypt httpx strawberry-graphql pymongo prometheus-client python-dotenv delta-spark confluent-kafka boto3 pyyaml pytest jsonschema
 copy .env.example .env          # puis remplir les valeurs (mots de passe, clés, sel)
 .venv\Scripts\python db\migrate.py   # base Market vide créée au préalable : 000 crée schémas et tables de référence,
                                      # puis 001 → 015 ; structure + référentiels (rôles RBAC, 3 entrepôts), aucune donnée métier
@@ -156,6 +158,7 @@ Rôles et droits : `docs/adr/ADR-005-gateway-nginx-jwt-rbac.md`.
 | **Paiement réussi mais réponse perdue** : commande en attente (202) puis tranchée par le job (paid, ou payment_failed + stock rendu) | `.venv\Scripts\python scripts\demo_payment_uncertain.py` |
 | **Kafka arrêté : aucune commande ni aucun événement perdu** (outbox transactionnel) : 3 commandes payées pendant la panne, événements en attente en base, publiés dans l'ordre au retour de Kafka | `.venv\Scripts\python scripts\demo_outbox.py` |
 | **Reprise du streaming sans perte ni doublon** | arrêter `stream_job.py` pendant que le simulateur tourne, le relancer, comparer les compteurs (ADR-003) |
+| **Même appel, 4 réponses** : sans jeton 401, jeton expiré 401, mauvais rôle 403, bon rôle 200 | `.venv\Scripts\python scripts\demo_jeton_expire.py` |
 | 401 / 403 / 201 selon le rôle | `.venv\Scripts\python -m pytest tests\e2e -v` |
 | Index : EXPLAIN avant / après, élagage des partitions | `powershell -File scripts\demo-explain.ps1` → `docs\explain-results.txt` |
 | Sauvegarde + restauration vérifiée | `.venv\Scripts\python db\backup_restore_test.py` |
@@ -166,6 +169,16 @@ Rôles et droits : `docs/adr/ADR-005-gateway-nginx-jwt-rbac.md`.
 | **Panne volontaire de Spark, reprise sans perte ni doublon** (checkpoint + écritures idempotentes) : la boutique marche pendant la panne, les événements attendent dans Kafka, les alertes manquées apparaissent à la reprise | `.venv\Scripts\python scripts\demo_spark_recovery.py`, puis commander dans le navigateur pendant la panne (cartes 4242 / 9995 / 9979) |
 | **Capacité des entrepôts** : une hausse de stock qui dépasserait la capacité est refusée (409 `WAREHOUSE_CAPACITY_EXCEEDED`) ; transfert entre entrepôts en une transaction | Swagger du service Stock http://127.0.0.1:8002/docs → `POST /v1/stock/transfer` (admin, logistique) |
 | **Recommandations Neo4j** : une commande payée entre dans le graphe en ~1 s | bloc en bas d'une fiche produit ; `GET /api/v1/recommendations/status` (admin) avant / après une commande ; dans Neo4j Browser : `MATCH (a:Product {product_id: 20})-[r:BOUGHT_WITH]-(b) RETURN a, r, b ORDER BY r.orders DESC LIMIT 10` |
+
+## Tests
+
+| Niveau | Ce qui est vérifié | Prérequis | Commande |
+|---|---|---|---|
+| Unitaires (56) | JWT/RBAC (401 absent, expiré, mal signé ; 403 rôle ou service), circuit breaker, cartes (Luhn, aucun numéro dans les erreurs), moteur batch, contrats OpenAPI/GraphQL | aucun | `.venv\Scripts\python -m pytest tests\unit -v` |
+| Intégration | reprise de la Saga et partitions, sur une base PostgreSQL jetable | PostgreSQL | `.venv\Scripts\python -m pytest tests\integration -v` |
+| Bout en bout | parcours complets via la gateway (commandes, Saga, droits, outbox, catalogue, contrat du tableau de bord) | plateforme lancée ; **crée de vraies commandes** | `.venv\Scripts\python -m pytest tests\e2e -v` |
+
+Les tests unitaires tournent à chaque push dans GitHub Actions (`.github/workflows/ci.yml`), sans aucun secret.
 
 ## Structure
 
@@ -178,6 +191,7 @@ gateway/         nginx.conf
 db/              migrations SQL, données de démo, historique, test de restauration, démo EXPLAIN
 ui/              Angular 22 (signals, composants standalone)
 docs/            ADR, catalogue de données, rapports (qualité, EXPLAIN, restauration)
+tests/unit/      tests unitaires (JWT/RBAC, circuit breaker, cartes, moteur batch, contrats) : sans service ni base
 tests/e2e/       parcours complets via les API
 tests/integration/  reprise de la Saga et partitions, sur une base jetable (aucun service à lancer)
 platform/        jobs du moteur batch, configuration Kafka, Neo4j, Prometheus (collecte, règles d'alerte), Grafana (provisioning, tableau de bord)
@@ -212,6 +226,7 @@ scripts/         lancement des briques, démonstrations
 - Observabilité : les traces s'arrêtent à Kafka (le contexte n'est pas encore transporté dans les événements jusqu'au
   job Spark) et Jaeger les garde en mémoire (perdues à son redémarrage). Les alertes s'affichent dans Grafana sans
   notification (Alertmanager à brancher sur un e-mail ou un canal d'équipe).
-- Intégration continue : tests prêts (`tests/`), pipeline GitHub Actions à ajouter avec le dépôt.
+- Intégration continue (`.github/workflows/ci.yml`) : tests unitaires et contrôle des contrats à chaque push. Les tests
+  d'intégration et de bout en bout demandent PostgreSQL ou la plateforme lancée : ils se lancent sur le poste.
 - JWT HS256 (RS256 en production, ADR-005). L'outbox garantit « au moins une fois » : les consommateurs
   dédoublonnent (event_id pour Spark, commande pour Neo4j) ; pas de transaction Kafka de bout en bout (ADR-010).
