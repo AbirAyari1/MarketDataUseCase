@@ -34,7 +34,7 @@ déterministe (`ON CONFLICT DO NOTHING`), sink Delta transactionnel. Rejouer = m
 une fois calculés : ni perte ni doublon. Kafka garde les messages tant que Spark est arrêté (disponibilité de l'ingestion).
 
 ## Conséquences
-- **Latence mesurée** le 17/12/2026, alerte de paiement refusé : 0,8 s en médiane, 1,3 s au p95 (17 alertes), pour 2 s visées.
+- **Latence mesurée** le 17/12/2026, alerte de paiement refusé : 0,9 s en médiane, 2,0 s au p95 (89 alertes), pour 2 s visées.
   Deux leviers : consultation toutes les 200 ms, et connexion PostgreSQL gardée ouverte, rouverte seule après une coupure (testé).
 - Flink reste l'option si un besoin descend nettement sous la seconde.
 - **Veille** : le *Real-Time Mode* de Spark descend sous les 100 ms, mais la documentation de Spark 4.2 le limite aux

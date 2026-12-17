@@ -50,7 +50,7 @@ et du flux Kafka**, jamais d'une valeur écrite à la main. Les choix sont argum
 | Point fort | Résultat mesuré | Preuve |
 |---|---|---|
 | Aucune pièce unique vendue deux fois | 400 acheteurs pour 100 pièces : 100 réservations, 300 refus | Section 4.6 |
-| Alertes en direct | Paiement refusé signalé en moins d'une seconde (médiane 0,8 s) | Sections 2.3 et 7.5 |
+| Alertes en direct | Paiement refusé signalé en 0,9 s (médiane sur 89 alertes) | Sections 2.3 et 7.5 |
 | Aucun événement perdu ni compté deux fois | Spark arrêté en plein trafic : 175 événements envoyés, 175 comptés | `demo_spark_recovery.py` |
 | Les ventes continuent sans Kafka | Événements gardés en base, puis publiés dans l'ordre | `demo_outbox.py` |
 | Une panne de paiement est contenue | Refus en 70 ms une fois le circuit ouvert, stock rendu | `demo_circuit_breaker.py` |
@@ -94,9 +94,9 @@ Chaque objectif vient du sujet ou d'un besoin métier. Mesures du 17/12/2026, su
 
 | Indicateur | Objectif | Mesuré | Suivi |
 |---|---|---|---|
-| **Latence** d'une alerte de stock bas | quelques secondes (p95 < 5 s) | 3 s (médiane, 2 alertes) | `detected_at − event_time` en base |
-| **Latence** d'une alerte de paiement refusé | p99 < 2 s | **0,8 s** (médiane), 1,3 s (p95), sur 17 alertes | idem, section 7.5 |
-| **Latence** des API en lecture, 10 clients | p95 < 500 ms | Stock 164 ms, Catalogue 287 ms ; Commandes 569 ms (médiane 60 ms), optimisation décrite en 4.6 | Prometheus, Grafana |
+| **Latence** d'une alerte de stock bas | quelques secondes (p95 < 5 s) | 1,0 s (médiane, 4 alertes) | `detected_at − event_time` en base |
+| **Latence** d'une alerte de paiement refusé | p99 < 2 s | **0,9 s** (médiane), 2,0 s (p95), 2,7 s (p99), sur 89 alertes | idem, section 7.5 |
+| **Latence** des API en lecture, 10 clients | p95 < 500 ms | Stock 174 ms, Commandes 238 ms, Catalogue 310 ms | Prometheus, Grafana |
 | **Vitesse** de la base, 8 clients | > 1 commande/s (pic visé) | 252 transactions/s, dont 20 % de commandes | Test de charge |
 | **Capacité** : survente | 0 | 0 sur 400 acheteurs simultanés | Test de charge |
 | **Transfert** : retard de lecture Kafka | < 1 000 messages | 0 | Prometheus, alerte `KafkaLagHigh` |
@@ -264,23 +264,24 @@ Catalogue demande au service Commandes si le produit a été commandé, par son 
 
 ### 4.6 Tests de charge
 
-`tests/load/load_test.py` travaille sur une **copie jetable** de la base (204 066 commandes). Rapport complet :
+`tests/load/load_test.py` travaille sur une **copie jetable** de la base (204 132 commandes). Rapport complet :
 `docs/load-test-report.md`.
 
 | Clients simultanés | Transactions/s | p50 | p95 | Échecs |
 |---|---|---|---|---|
-| 1 | 76 | 14 ms | 25 ms | 0 |
-| 8 | 252 | 32 ms | 59 ms | 0 |
-| 16 | 250 | 54 ms | 149 ms | 0 |
-| 32 | 198 | 107 ms | 565 ms | 0 |
+| 1 | 61 | 18 ms | 27 ms | 0 |
+| 8 | 252 | 33 ms | 57 ms | 0 |
+| 16 | 240 | 61 ms | 130 ms | 0 |
+| 32 | 220 | 97 ms | 460 ms | 0 |
 
 - **Intégrité** : 400 acheteurs demandent en même temps les 100 dernières pièces, par le vrai code du service Stock.
-  Résultat : 100 réservations, 300 refus, stock à zéro, **aucune survente**. Après 4 972 commandes créées sous charge,
+  Résultat : 100 réservations, 300 refus, stock à zéro, **aucune survente**. Après 5 153 commandes créées sous charge,
   aucun total faux ni aucune ligne orpheline.
 - **Capacité** : le débit plafonne vers 250 transactions par seconde, entre 8 et 16 clients. Au-delà, seule l'attente
   augmente : le pool de chaque service est donc limité à 15 connexions.
-- **Ce que le test a appris** : la liste des commandes passe l'essentiel de son temps (environ 0,55 s) à compter les
-  204 000 commandes. L'optimisation identifiée est un compteur tenu à jour ; la lecture des lignes, elle, prend 0,4 ms.
+- **Ce que le test a permis de corriger** : afficher la liste des commandes prenait 649 ms. Compter les 204 000 commandes ne
+  coûte que 50 ms ; le reste servait à lancer les processus parallèles de PostgreSQL, très lents à créer sous Windows. Le
+  service Commandes n'en utilise plus (migration 019) : **24 ms** au lieu de 649 ms, avec un total toujours exact.
 
 ---
 
@@ -487,7 +488,7 @@ Kafka toutes les 200 ms et ne lance un micro-batch que s'il y a de nouveaux mess
 
 | Solution | Latence | Pour notre besoin |
 |---|---|---|
-| **Spark, micro-batch** (retenu) | à partir de 100 ms environ ; alerte mesurée à 0,8 s sur ce poste | Fenêtres, état, exactly-once ; même moteur que le lake |
+| **Spark, micro-batch** (retenu) | à partir de 100 ms environ ; alerte mesurée à 0,9 s sur ce poste | Fenêtres, état, exactly-once ; même moteur que le lake |
 | Spark, *Real-Time Mode* | quelques millisecondes | Limité aux traitements **sans état** dans Spark 4.2 : nos alertes en ont besoin |
 | Apache Flink | événement par événement | Très bon avec état, mais un second moteur à exploiter |
 | Kafka Streams | événement par événement | Simple bibliothèque, mais Java seulement et sans batch du lake |
@@ -546,17 +547,17 @@ Le job Spark expose ses métriques sur le port 8010 : messages par seconde par t
 fraîcheur des micro-batchs. Elles sont dans Grafana, avec l'alerte `KafkaLagHigh` au-delà de 1 000 messages et
 `StreamingStale` si des messages attendent sans batch depuis 2 min.
 
-**Optimisation par la mesure.** Le délai a été découpé étape par étape, puis les deux causes principales traitées. Comparaison
-sur le même poste, branché sur secteur, avec 8 commandes refusées à chaque fois, de la réponse de la commande jusqu'à
-l'API du tableau de bord :
+**Optimisation par la mesure.** Le délai a été découpé étape par étape, puis les deux causes principales traitées. Mesure sur
+le même poste, branché sur secteur, par séries de 8 commandes refusées, de la réponse de la commande jusqu'à l'API du tableau
+de bord :
 
 | Délai médian (maximum) | Alerte | Chiffres du jour |
 |---|---|---|
-| Avant : Kafka consulté chaque seconde, connexion PostgreSQL rouverte à chaque lot | 2,1 s (2,4) | 3,1 s (3,9) |
-| Après : Kafka consulté toutes les 200 ms, connexion gardée ouverte | **0,9 s (1,0)** | **1,5 s (1,6)** |
+| Avant (1 série) : Kafka consulté chaque seconde, connexion PostgreSQL rouverte à chaque lot | 2,1 s (2,4) | 3,1 s (3,9) |
+| Après (7 séries) : Kafka consulté toutes les 200 ms, connexion gardée ouverte | **1,1 s (2,5)** | **2,1 s (3,7)** |
 
-Une deuxième série a suivi une coupure volontaire des connexions PostgreSQL : Spark s'est reconnecté seul, sans alerte perdue
-ni doublon (alerte : 1,1 s en médiane, 2,4 s au maximum).
+Une autre série a suivi une coupure volontaire des connexions PostgreSQL : Spark s'est reconnecté seul, sans alerte perdue ni
+doublon.
 
 ### 7.6 Le temps réel, rôle par rôle
 
@@ -677,7 +678,7 @@ Le prototype couvre le périmètre du sujet. Voici ce qui est en place, et l'ét
 | Alertes | Dans l'interface et dans Grafana | Notification par e-mail ou canal d'équipe (Alertmanager) |
 | Jetons | JWT signés (HS256), valables 15 min | RS256, et révocation immédiate |
 | Fraude | Alerte en 1 s environ après le paiement | Contrôle dans le service Paiement, avant d'accepter |
-| Liste des commandes | Lignes lues en 0,4 ms grâce aux index | Compteur tenu à jour pour le total (4.6) |
+| Liste des commandes | Total exact, page affichée en 24 ms (4.6) | Compteur tenu à jour, à partir de plusieurs millions de commandes |
 | Plusieurs instances | Services sans état | Verrou PostgreSQL pour le relais outbox et la file du moteur batch |
 | Suivi des clics | Aucune donnée personnelle, identifiant de visite tiré au hasard | Bandeau de consentement |
 | Volume | Topics partitionnés, commandes partitionnées par mois | Cluster Spark, réplicas de lecture, capture des changements (Debezium) |

@@ -31,7 +31,7 @@ décisions qui exigent l'exactitude (réserver, payer) restent dans les API et P
 - Le catalogue reste hors du streaming, par choix : une API suffit, avec un effet en moins d'1 s.
 - Les analyses de fond (ventes par catégorie et région, entonnoir) passent par le batch Lakehouse : moins cher,
   rejouable et versionné.
-- Mesures sur le poste : alerte de paiement refusé en 0,8 s (médiane) et 1,3 s (p95), pour 2 s visées (ADR-003) ; environ
+- Mesures sur le poste : alerte de paiement refusé en 0,9 s (médiane) et 2,0 s (p95), pour 2 s visées (ADR-003) ; environ
   250 événements en retard rattrapés en un seul batch après un redémarrage.
 - Risque : sur une machine chargée, le streaming peut prendre du retard. Le lag est surveillé et alerte au-delà de
   1 000 messages.

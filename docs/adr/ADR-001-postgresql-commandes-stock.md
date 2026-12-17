@@ -25,7 +25,8 @@ plutôt que de vendre un stock qui n'existe plus. Organisation :
   tout-ou-rien avec verrous `FOR UPDATE` pris dans un ordre fixe (pas d'interblocage) ;
 - **partitionnement** de `orders.orders` par mois (`created_at`) + fonction `orders.ensure_partitions()` ;
 - **index** guidés par les écrans : `(status, created_at DESC)`, `(customer_id)`, `order_items(product_id)`,
-  index partiel des stocks bas. Mesures dans `docs/explain-results.txt` (ex. 44 ms → 0,35 ms).
+  index partiel des stocks bas. Mesures dans `docs/explain-results.txt` (ex. 44 ms → 0,35 ms). Pas de
+  requête parallèle pour ce service : liste des commandes de 649 à 24 ms (migration 019).
 
 ## Conséquences
 - Pas de FK entre services : `product_id` et `order_id` sont des **liens applicatifs** vérifiés par le code
