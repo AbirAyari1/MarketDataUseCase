@@ -22,7 +22,7 @@ transaction (`pending`) → réservation du stock (tout ou rien) → paiement �
 
 - **Idempotence** : l'en-tête `Idempotency-Key` est obligatoire. La même clé renvoie la même commande et ne réserve
   qu'une fois ; la clé du paiement en est dérivée, donc un client n'est jamais débité deux fois.
-- **Résilience** (`market_common/resilience.py`) : **timeout** de 2 s, **retry** avec attente croissante (seulement
+- **Résilience** (`market_common/resilience.py`) : **timeout** de 2 s par défaut, **retry** avec attente croissante (seulement
   pour les appels idempotents), **circuit breaker** (3 échecs → ouvert 15 s → appel d'essai), **bulkhead**
   (10 appels simultanés au plus par service).
 - **Liens sans clé étrangère** : le service qui possède un identifiant est le seul à pouvoir le faire exister
@@ -39,7 +39,7 @@ terme** (BASE). Pendant quelques secondes, du stock peut être réservé pour un
   circuit ouvert → échec en environ 70 ms. Le stock est rendu à chaque fois, et le circuit se referme au retour.
 - Risque : une compensation peut échouer elle aussi. Elle est alors enregistrée dans `orders.saga_compensations` et
   rejouée toutes les 10 s, avec l'alerte `SagaCompensationStuck` au-delà de 5 min.
-- Incident réel (commande 402010) : un paiement enregistré après l'abandon de l'appel. Corrigé par l'échéance de
-  paiement, et le client a été remboursé (`POST /v1/payments/{id}/refund`).
+- Cas trouvé en test sous forte charge : un paiement enregistré après l'abandon de l'appel. Corrigé par l'échéance de
+  paiement, et remboursé par `POST /v1/payments/{id}/refund`.
 - **Plan B** : si le service Commandes devient un goulot, passer à une Saga chorégraphiée par Kafka. L'outbox
   (ADR-010) fournit déjà des événements fiables pour cela.

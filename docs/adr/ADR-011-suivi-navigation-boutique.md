@@ -33,7 +33,7 @@ boutique continue de vendre.
 - Un panier rempli à la main est signalé comme abandonné environ 2 min 30 après le dernier clic (démo : session de
   2 min ; production : 30 min).
 - RGPD : aucun jeton, aucun `customer_id`, et un identifiant de visite tiré au hasard. L'équipe interne n'est pas
-  suivie. Le consentement n'est pas géré dans ce prototype.
+  suivie. Étape suivante avant une mise en production : un bandeau de consentement.
 - Risque : Spark ne ferme une session que lorsque d'autres événements arrivent (temps de l'événement). Seul sur le
   site, il faut un second visiteur ou le simulateur.
 - **Plan B** : si le volume grandit, sortir la route dans un service de collecte dédié ; le contrat et le topic ne

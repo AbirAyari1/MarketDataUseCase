@@ -17,8 +17,9 @@ Contraintes : le port 8080 est déjà pris sur le poste, et il n'y a pas de Dock
 
 ## Décision
 **NGINX 1.30 sur le port 8090.**
-- **Authentification à la gateway** : chaque appel `/api/v1/*` passe d'abord par `GET /v1/auth/verify` (signature
-  et expiration du JWT). Sinon, 401 au format JSON commun.
+- **Authentification à la gateway** : chaque appel protégé passe d'abord par `GET /v1/auth/verify` (signature et
+  expiration du JWT). Sinon, 401 au format JSON commun. Seules routes publiques : connexion, inscription, lecture du
+  catalogue, photos, recommandations et clics ; un jeton faux y est aussi refusé.
 - **Autorisation dans chaque service** : dépendance réutilisable `require_roles("analyst", "admin")` en REST, et
   contrôle dans chaque résolveur GraphQL. Refus par défaut, chaque refus est écrit dans les logs.
 - **JWT HS256 de 15 min**, avec `sub`, `roles` et `exp`, jamais d'email. Jeton de renouvellement de 8 h.
@@ -36,8 +37,7 @@ que de le laisser passer sans vérification.
 - Double contrôle voulu : un service appelé directement, sans passer par la gateway, refuse aussi un jeton absent.
 - Risque : HS256 impose un secret partagé par les services. En production, on passerait à RS256, avec la clé privée
   seulement dans Auth.
-- Pas de révocation immédiate d'un JWT : la durée courte (15 min) et la relecture des rôles au renouvellement
-  limitent ce risque.
+- Un droit retiré s'applique en 15 min au plus : durée courte du JWT, et rôles relus à chaque renouvellement.
 - Testé (`tests/e2e`) : sans jeton 401, jeton invalide 401, `analyst` qui fait `POST /v1/orders` 403, même appel
   en `admin` 201, catalogue anonyme 200, commande d'un autre client 404.
 - **Plan B** : Kong ou Traefik si la plateforme passe sur Kubernetes. Les services ne changent pas, car leur

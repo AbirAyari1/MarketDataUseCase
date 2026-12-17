@@ -84,7 +84,7 @@ ont guidé plusieurs choix, expliqués dans les ADR :
 | Contrainte | Conséquence |
 |---|---|
 | Pas de Docker | Exécutables natifs et scripts PowerShell (ADR-014). SeaweedFS à la place de MinIO, qui ne publie plus de binaires (ADR-004) |
-| ~16 Go de mémoire | Jamais deux applications Spark en même temps, d'où un ordonnanceur à file unique (ADR-009). Neo4j limité à 256 Mo |
+| ~16 Go de mémoire | Jamais deux applications Spark en même temps, d'où un ordonnanceur à file unique (ADR-009). Neo4j : mémoire Java limitée à 256 Mo |
 | Port 8080 déjà pris | Gateway sur 8090, SeaweedFS reconfiguré |
 | Poste éteint la nuit | Rattrapage des traitements manqués au démarrage (ADR-009) |
 
@@ -314,7 +314,7 @@ sur la clé, des valeurs normales (quantité positive, réservé inférieur ou �
 lignes rejetées vont en **quarantaine**, avec la liste des règles violées. Le rapport est écrit dans
 `docs/quality-report.json`. Au premier passage, ces règles ont trouvé un vrai défaut (section 11).
 
-`data/lakehouse/quality_demo.py` permet de montrer la quarantaine au jury : il ajoute trois lignes fausses
+`data/lakehouse/quality_demo.py` démontre la quarantaine : il ajoute trois lignes fausses
 (quantité négative, réservé supérieur au stock, capacité nulle) et montre qu'elles sont toutes écartées.
 
 ### 5.4 Catalogue de données et traçabilité
@@ -389,9 +389,10 @@ en bout valide les vraies réponses de l'API Dashboard contre son contrat.
 
 ### 6.3 API gateway, authentification et rôles
 
-**NGINX** sur le port 8090 est la seule porte d'entrée (ADR-005). Chaque appel `/api/v1/*` est d'abord vérifié
-par une sous-requête vers `GET /v1/auth/verify` : jeton absent, mal signé ou expiré, et c'est 401. La gateway
-limite aussi les appels. Au-delà du quota, la réponse est **429**, et l'appelant doit attendre avant de réessayer :
+**NGINX** sur le port 8090 est la seule porte d'entrée (ADR-005). Chaque appel `/api/v1/*` protégé est d'abord
+vérifié par une sous-requête vers `GET /v1/auth/verify` : jeton absent, mal signé ou expiré, et c'est 401. Seules les routes de
+la vitrine sont publiques : connexion et inscription, lecture du catalogue, photos, recommandations, clics. La gateway limite
+aussi les appels. Au-delà du quota, la réponse est **429**, et l'appelant doit attendre avant de réessayer :
 
 | Route | Quota par adresse IP | Réserve pour une rafale |
 |---|---|---|

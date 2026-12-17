@@ -32,10 +32,9 @@ asynchrone : si Jaeger est arrêté, des traces sont perdues, mais aucune requê
 ## Conséquences
 - Une trace réelle montre où passe le temps : sur une lecture de produit de 476 ms, 397 ms servent à obtenir le
   jeton de service et 10 à 18 ms au SQL.
-- Risque : stockage en mémoire, perdu au redémarrage de Jaeger. Suffisant pour diagnostiquer, pas pour garder un
-  historique.
-- Limite : les traces s'arrêtent à Kafka. Le contexte n'est pas encore transporté dans les en-têtes des événements
-  jusqu'au job Spark.
+- Stockage en mémoire, vidé au redémarrage de Jaeger : suffisant pour diagnostiquer. L'historique demande le plan B.
+- Les traces couvrent tout le parcours HTTP, de la gateway aux bases. Étape suivante : transporter le contexte dans les
+  en-têtes Kafka, pour suivre l'événement jusqu'à Spark.
 - `OTEL_SDK_DISABLED=true` coupe les traces sans toucher au code, et `OTEL_EXPORTER_OTLP_ENDPOINT` change la
   destination.
 - **Plan B** : en production, un collecteur OpenTelemetry avec échantillonnage, et un stockage durable pour Jaeger

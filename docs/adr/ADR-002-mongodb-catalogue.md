@@ -41,7 +41,7 @@ un document. Le stock affiché, lu dans PostgreSQL au moment de la requête, res
   3. commandé → s'arrête là, réponse `ARCHIVED` ; sinon → stock supprimé par l'API Stock
      (`DELETE /v1/stock/{id}`, refusé s'il existe une réservation), photo retirée de S3, document supprimé, `DELETED`.
   Commandes injoignable → erreur, le produit reste archivé (état sûr) ; on relance la suppression plus tard.
-  Limite connue : une commande dont le Catalogue a validé le produit quelques millisecondes avant l'archivage
+  Cas limite prévu : une commande dont le Catalogue a validé le produit quelques millisecondes avant l'archivage
   peut encore s'enregistrer ; sa réservation échoue alors (stock supprimé → 404) et la commande est annulée.
   Le `product_id` n'est jamais réattribué (le compteur ne recule pas). Sauvegarde : export JSON étendu (testé par restauration avec le reste de la plateforme).
 - Plan B : si le catalogue dépasse un nœud, sharding MongoDB sur `product_id`.

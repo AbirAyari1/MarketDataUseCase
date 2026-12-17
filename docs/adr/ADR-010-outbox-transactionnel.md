@@ -7,7 +7,7 @@
 Les services Commandes et Stock publiaient leurs événements dans Kafka **juste après le commit** en base. Deux
 écritures dans deux systèmes, sans transaction commune : si Kafka était arrêté, ou si le service s'arrêtait entre
 le commit et l'envoi, la commande existait mais son événement était perdu. Le streaming, le Data Lake et le graphe
-Neo4j ne la voyaient jamais. C'est la question classique du jury : « et si Kafka tombe ? ».
+Neo4j ne la voyaient jamais. La question à résoudre : « et si Kafka tombe ? ».
 
 ## Options
 | Option | Pour | Contre |
@@ -30,7 +30,7 @@ Neo4j ne la voyaient jamais. C'est la question classique du jury : « et si Kafk
 
 **CAP/BASE** : la commande reste **exacte** dans PostgreSQL (ACID), et les consommateurs sont **cohérents à terme**.
 La garantie est « au moins une fois » : un événement peut être renvoyé, mais jamais perdu. Les consommateurs
-dédoublonnent par `event_id`, ce qui donne un effet exactly-once.
+écartent les doublons (par `event_id` pour Spark, par commande pour Neo4j) : chaque événement ne compte qu'une fois.
 
 ## Conséquences
 - Démontré (`scripts/demo_outbox.py`) : Kafka arrêté, 3 commandes payées normalement, leurs événements attendent en

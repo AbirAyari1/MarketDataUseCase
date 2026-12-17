@@ -17,7 +17,7 @@ environ 16 Go de mémoire dont 2 Go déjà pris par Spark, et un DPO qui doit po
 | Job Spark (FP-Growth) | Algorithme standard | Une 2ᵉ application Spark, que la mémoire du poste ne permet pas |
 
 ## Décision
-- **Neo4j 5.26 LTS Community**, limité à 256 Mo de mémoire, écoute locale uniquement. Un **service Recommandations**
+- **Neo4j 5.26 LTS Community**, mémoire Java limitée à 256 Mo, écoute locale uniquement. Un **service Recommandations**
   (port 8007) sur le même socle que les autres.
 - **Graphe** : `(:Product)-[:BOUGHT_WITH {orders, weight}]->(:Product)`. **Aucun client dans le graphe.**
 - **Score** : similarité cosinus pondérée par l'ancienneté (demi-vie de 7 jours), pour que les produits populaires
@@ -35,6 +35,6 @@ personne, alors qu'une boutique qui ne s'affiche plus gênerait. On choisit donc
 - RGPD : ni client, ni email, ni montant dans Neo4j. Le droit à l'effacement n'y a rien à effacer.
 - Neo4j en panne : circuit breaker et réponse 503. La fiche produit s'affiche sans le bloc, et le flux reprend au
   retour de Neo4j.
-- Coût : 377 Mo mesurés pour Neo4j.
+- Coût : 377 Mo mesurés pour tout le processus Neo4j.
 - **Plan B** : si la mémoire manque, arrêter Neo4j. La boutique fonctionne sans recommandations. Le rechargement de
   nuit (ADR-009) corrige toute dérive du flux.
