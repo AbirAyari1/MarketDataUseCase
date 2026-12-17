@@ -20,8 +20,9 @@ from pypdf import PdfReader, PdfWriter
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "pdf"
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-TEAM = "Abir AYARI · Mohamed Aziz BEN SALEM"
+# Edge, sinon Chrome (même moteur) : Edge peut se terminer sans erreur et sans rien imprimer.
+BROWSERS = [Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+            Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")]
 SCHOOL = "Mastère Spécialisé Data & Generative AI Engineering — Efrei"
 MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 TODAY = date.today()
@@ -149,7 +150,7 @@ def cover(kicker: str, title: str, sub: str = "") -> str:
     return (f'<section class="cover">{LOGO}<div class="brand">QALLALINE</div><div class="tag">Maison d\'artisanat tunisien</div>'
             f'<div class="rule"></div><div class="kicker">{html.escape(kicker)}</div><h1>{html.escape(title)}</h1>'
             + (f'<div class="sub">{html.escape(sub)}</div>' if sub else "")
-            + f'<div class="foot"><b>{TEAM}</b><br>{SCHOOL}<br>{DATE_FR}</div></section>')
+            + f'<div class="foot"><b>{SCHOOL}</b><br>{DATE_FR}</div></section>')
 
 
 def render(name: str, title: str, footer: str, body: str, size: str = "10.2pt", table: str = "8.5pt",
@@ -161,15 +162,23 @@ def render(name: str, title: str, footer: str, body: str, size: str = "10.2pt", 
         f.write(page)
         src = Path(f.name)
     pdf = OUT / name
+    pdf.unlink(missing_ok=True)  # jamais d'ancien PDF repris par erreur
     try:
-        subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={pdf}",
-                        src.as_uri()], check=True, capture_output=True, timeout=180)
+        for browser in filter(Path.exists, BROWSERS):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+                subprocess.run([str(browser), "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}",
+                                "--no-pdf-header-footer", f"--print-to-pdf={pdf}", src.as_uri()],
+                               check=True, capture_output=True, timeout=180)
+            if pdf.exists():
+                break
+        else:
+            raise RuntimeError(f"{name} : aucun navigateur n'a produit le PDF")
     finally:
         src.unlink(missing_ok=True)
     # Métadonnées du document
     reader, writer = PdfReader(pdf), PdfWriter()
     writer.append(reader)
-    writer.add_metadata({"/Title": title, "/Author": TEAM.replace(" · ", ", "), "/Subject": "Qallaline — plateforme data e-commerce"})
+    writer.add_metadata({"/Title": title, "/Subject": "Qallaline — plateforme data e-commerce"})
     with open(pdf, "wb") as out:
         writer.write(out)
     print(f"{pdf.relative_to(ROOT)} : {len(reader.pages)} pages")

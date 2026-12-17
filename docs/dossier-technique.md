@@ -1,7 +1,7 @@
 # Dossier technique — Qallaline, plateforme data e-commerce
 
 **Projet final** · Mastère Spécialisé Data & Generative AI Engineering (Efrei) · Bloc 1 — Fondations techniques
-**Équipe** : Abir AYARI et Mohamed Aziz BEN SALEM · **Version** : 1.0 du 16/12/2026
+**Version** : 1.0 du 16/12/2026
 
 ---
 

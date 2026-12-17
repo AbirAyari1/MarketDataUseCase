@@ -48,13 +48,13 @@ décision (CAP/BASE), conséquences et plan B. Les versions détaillées (mesure
 | Python | 3.14 | `py -3.14 -m venv .venv` |
 | Node.js / Angular CLI | 26 / 22 | `npm i -g @angular/cli`, puis `npm install` dans `ui/` |
 | Java (Temurin) | 17 | Kafka et Spark |
-| Kafka | 4.4.0 | `C:\Users\ASUS\mit-tools\kafka` (les scripts .bat ne supportent pas les espaces du chemin du projet) |
-| winutils + hadoop.dll | Hadoop 3.3.6 | `C:\Users\ASUS\mit-tools\hadoop\bin` (Spark sous Windows) |
+| Kafka | 4.4.0 | `%USERPROFILE%\mit-tools\kafka` (les scripts .bat ne supportent pas les espaces du chemin du projet) |
+| winutils + hadoop.dll | Hadoop 3.3.6 | `%USERPROFILE%\mit-tools\hadoop\bin` (Spark sous Windows) |
 | NGINX | 1.30 | `tools\nginx` |
 | SeaweedFS | 4.53 | `tools\seaweedfs\weed.exe` (MinIO ne publie plus de binaires, voir ADR-004) |
-| Prometheus | 3.16 | `C:\Users\ASUS\mit-tools\prometheus` (binaire Windows officiel) |
-| Grafana OSS | 13.3 | `C:\Users\ASUS\mit-tools\grafana` (zip Windows officiel) |
-| Neo4j Community | 5.26 LTS | `C:\Users\ASUS\mit-tools\neo4j` (zip Windows officiel, neo4j.com ; dernière version compatible Java 17). Pilote Python : `.venv\Scripts\pip install neo4j` |
+| Prometheus | 3.16 | `%USERPROFILE%\mit-tools\prometheus` (binaire Windows officiel) |
+| Grafana OSS | 13.3 | `%USERPROFILE%\mit-tools\grafana` (zip Windows officiel) |
+| Neo4j Community | 5.26 LTS | `%USERPROFILE%\mit-tools\neo4j` (zip Windows officiel, neo4j.com ; dernière version compatible Java 17). Pilote Python : `.venv\Scripts\pip install neo4j` |
 
 ```powershell
 py -3.14 -m venv .venv
