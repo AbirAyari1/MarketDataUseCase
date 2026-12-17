@@ -34,8 +34,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("py4j").setLevel(logging.WARNING)  # le pont Python↔JVM journalise chaque appel
 log = logging.getLogger("streaming")
 
-# Alertes « en direct » : un micro-batch toutes les 2 s (un batch Spark local prend ~0,5 à 1,5 s).
-TRIGGER = os.environ.get("STREAM_TRIGGER", "2 seconds")
+# Alertes « en direct » : un micro-batch par seconde au plus ; s'il dure plus longtemps, le suivant part aussitôt.
+TRIGGER = os.environ.get("STREAM_TRIGGER", "1 second")
 WATERMARK = os.environ.get("STREAM_WATERMARK", "2 minutes")
 # Clics : envoyés en direct par le navigateur, quasi jamais en retard. Un watermark court ferme plus tôt les
 # sessions (panier abandonné : alerte ≈ ABANDON_GAP + CLICK_WATERMARK après le dernier clic, au lieu de gap + 2 min).
@@ -208,7 +208,10 @@ def main() -> None:
         log.warning("checkpoints effacés")
     CHECKPOINTS.mkdir(parents=True, exist_ok=True)
 
-    spark = spark_session("mit-streaming", shuffle_partitions=4, memory="2g")
+    # 9 requêtes en parallèle : avec 4 cœurs elles s'attendent les unes les autres.
+    spark = spark_session("mit-streaming", shuffle_partitions=4, memory="2g", cores=min(8, os.cpu_count() or 4))
+    # Par défaut Delta relit l'état de chaque table en 50 tâches, qui prennent la place des alertes.
+    spark.conf.set("spark.databricks.delta.snapshotPartitions", "4")
     import monitoring  # noqa: PLC0415
 
     monitoring.start(spark, int(os.environ.get("STREAM_METRICS_PORT", "8010")))

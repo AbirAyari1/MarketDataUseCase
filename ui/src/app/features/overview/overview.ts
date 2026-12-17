@@ -8,7 +8,7 @@ import { AlertList } from '../../shared/alert-list';
 import { MoneyPipe, errorMessage } from '../../shared/format';
 import { HourChart } from '../../shared/hour-chart';
 
-const REFRESH_MS = 2000; // alertes en direct : au même rythme que les micro-batches Spark (2 s)
+const REFRESH_MS = 1000; // alertes en direct : au même rythme que les micro-batches Spark (1 s)
 
 @Component({
   selector: 'app-overview',

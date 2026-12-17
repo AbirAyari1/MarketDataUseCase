@@ -42,13 +42,13 @@ def _windows_env() -> None:
     os.environ["PYSPARK_PYTHON"] = sys.executable
 
 
-def spark_session(app_name: str, shuffle_partitions: int = 4, memory: str = "1g"):
+def spark_session(app_name: str, shuffle_partitions: int = 4, memory: str = "1g", cores: int = 4):
     _windows_env()
     from delta import configure_spark_with_delta_pip  # noqa: PLC0415
     from pyspark.sql import SparkSession  # noqa: PLC0415
 
     builder = (
-        SparkSession.builder.master(os.environ.get("SPARK_MASTER", "local[4]"))
+        SparkSession.builder.master(os.environ.get("SPARK_MASTER", f"local[{cores}]"))
         .appName(app_name)
         .config("spark.driver.memory", memory)
         # Sous Windows le nom de machine peut mal se résoudre : on fixe le driver en local
@@ -57,6 +57,9 @@ def spark_session(app_name: str, shuffle_partitions: int = 4, memory: str = "1g"
         .config("spark.sql.shuffle.partitions", shuffle_partitions)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.ui.showConsoleProgress", "false")
+        # Moins de petits fichiers temporaires par tâche (chaque ouverture de fichier est lente sous Windows)
+        .config("spark.shuffle.checksum.enabled", "false")
+        .config("spark.shuffle.sort.bypassMergeThreshold", "1")
         # Delta Lake
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
@@ -85,6 +88,13 @@ def spark_session(app_name: str, shuffle_partitions: int = 4, memory: str = "1g"
         # démarrage ne finit jamais (avec des NPE « idWithoutTopologyInfo » dans le heartbeat). Les .jar mis sur
         # le classpath du driver sont déjà visibles de l'exécuteur : rien à copier.
         # Un seul chemin avec joker (dossier dédié) : une liste séparée par « ; » casse les scripts .cmd de Spark.
+        if _install_local_fs():
+            builder = (
+                builder.config("spark.hadoop.fs.file.impl", "tn.qallaline.WindowsLocalFileSystem")
+                # Le gestionnaire par défaut (FileContext) ignore fs.file.impl et relance winutils.exe.
+                .config("spark.sql.streaming.checkpointFileManagerClass",
+                        "org.apache.spark.sql.execution.streaming.checkpointing.FileSystemBasedCheckpointFileManager")
+            )
         builder = builder.config("spark.driver.extraClassPath", jars)
         spark = builder.getOrCreate()
     else:
@@ -92,6 +102,38 @@ def spark_session(app_name: str, shuffle_partitions: int = 4, memory: str = "1g"
         _save_classpath(key, spark.sparkContext.getConf().get("spark.jars", ""))
     spark.sparkContext.setLogLevel("WARN")
     return spark
+
+
+def _install_local_fs() -> bool:
+    """Compile data/spark_local_fs (disque local sans winutils.exe) dans le dossier des .jar, une seule fois.
+
+    Sans elle, un micro-batch de streaming prend plus d'une minute sous Windows au lieu de 1 à 3 s.
+    Faux hors Windows, ou si la compilation échoue : Spark garde alors son comportement normal, plus lent."""
+    if os.name != "nt":
+        return False
+    import hashlib  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415
+
+    import pyspark  # noqa: PLC0415
+
+    source = ROOT / "data" / "spark_local_fs" / "tn" / "qallaline" / "WindowsLocalFileSystem.java"
+    target = SPARK_JARS / f"qallaline-localfs-{hashlib.sha256(source.read_bytes()).hexdigest()[:12]}.jar"
+    if target.exists():
+        return True
+    java_bin = Path(os.environ["JAVA_HOME"]) / "bin"
+    hadoop = next((Path(pyspark.__file__).parent / "jars").glob("hadoop-client-api-*.jar"), None)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            classes, jar = Path(tmp) / "classes", Path(tmp) / "localfs.jar"
+            subprocess.run([str(java_bin / "javac"), "-encoding", "UTF-8", "-cp", str(hadoop), "-d", str(classes), str(source)],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(java_bin / "jar"), "cf", str(jar), "-C", str(classes), "."], check=True, capture_output=True, timeout=120)
+            target.write_bytes(jar.read_bytes())
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"disque local sans winutils indisponible, Spark sera lent : {e}", file=sys.stderr)
+        return False
+    return True
 
 
 def _classpath_key(packages: list[str]) -> str:
