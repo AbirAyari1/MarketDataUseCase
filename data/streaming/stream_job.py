@@ -34,8 +34,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("py4j").setLevel(logging.WARNING)  # le pont Python↔JVM journalise chaque appel
 log = logging.getLogger("streaming")
 
-# Alertes « en direct » : un micro-batch par seconde au plus ; s'il dure plus longtemps, le suivant part aussitôt.
-TRIGGER = os.environ.get("STREAM_TRIGGER", "1 second")
+# Alertes « en direct » : Kafka est consulté toutes les 200 ms. Sans nouveau message, aucun micro-batch n'est lancé ;
+# si un lot dure plus longtemps, le suivant part aussitôt.
+TRIGGER = os.environ.get("STREAM_TRIGGER", "200 milliseconds")
 WATERMARK = os.environ.get("STREAM_WATERMARK", "2 minutes")
 # Clics : envoyés en direct par le navigateur, quasi jamais en retard. Un watermark court ferme plus tôt les
 # sessions (panier abandonné : alerte ≈ ABANDON_GAP + CLICK_WATERMARK après le dernier clic, au lieu de gap + 2 min).

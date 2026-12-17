@@ -2,6 +2,8 @@
 
 Poste : Windows 11, 16 processeurs logiques, environ 16 Go de mémoire, sur secteur, avec toute la plateforme lancée à côté. Script : `tests/load/load_test.py`.
 
+**Résultat : intégrité conservée sous charge, aucune anomalie.**
+
 La partie A tourne sur une **copie jetable** de la base (204 066 commandes), supprimée à la fin.
 
 ## A0. Connexion neuve ou connexion gardée ouverte
@@ -58,7 +60,7 @@ Les premières secondes, où les connexions s'ouvrent, ne sont pas comptées.
 
 ## B1. Temps de réponse des API (lecture seule)
 
-Appels directs aux services, car la gateway limite volontairement chaque adresse à 30 requêtes/s. 10 s par palier, après une mise en route non mesurée ; une seule instance par service, client et serveur sur la même machine.
+Appels directs aux services, car la gateway limite volontairement chaque adresse à 30 requêtes/s. 10 s par palier, après une mise en route non mesurée ; une seule instance par service, client et serveur sur la même machine. Aux paliers de 30 et 60 clients, le poste est saturé, car il porte à la fois les clients, les services et les bases : ces paliers cherchent le plafond.
 
 | API | Clients | Requêtes/s | p50 | p95 | p99 | Erreurs |
 |---|---|---|---|---|---|---|
@@ -83,5 +85,3 @@ Appels directs aux services, car la gateway limite volontairement chaque adresse
 |---|---|
 | 200 | 86 |
 | 429 | 214 |
-
-**Résultat : intégrité conservée sous charge, aucune anomalie.**

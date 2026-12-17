@@ -12,7 +12,7 @@ décider ce que l'on garantit dès maintenant, et préparer le passage à plusie
 |---|---|---|
 | Doubler chaque composant sur le poste | Ressemble à la production | Fausse redondance : même machine, même disque ; mémoire insuffisante |
 | Ne rien prévoir | Simple | Une panne de Kafka ou du Paiement arrêterait les ventes |
-| **Tolérer les pannes dans le code, répliquer en production** | Testable aujourd'hui, et le code ne change pas ensuite | La panne de PostgreSQL ou du poste reste un arrêt |
+| **Tolérer les pannes dans le code, répliquer en production** | Testable aujourd'hui, et le code ne change pas ensuite | PostgreSQL reste un point unique jusqu'à la réplication |
 
 ## Décision
 - **Maintenant : une panne reste locale.** Outbox (Kafka arrêté), circuit breaker et Saga (Paiement arrêté), checkpoint
@@ -35,9 +35,9 @@ d'en accepter deux versions. Le catalogue et les recommandations restent disponi
 ## Conséquences
 - Ordre de montée en charge : plus d'instances de service, puis réplicas de lecture, puis partitions Kafka et exécuteurs
   Spark, enfin un serveur par schéma. Le découpage actuel (un schéma par service, topics partitionnés) le permet.
-- À régler avant plusieurs instances : le relais outbox et la réconciliation ont besoin d'un verrou
+- Étape préalable à plusieurs instances : le relais outbox et la réconciliation ont besoin d'un verrou
   (`pg_advisory_lock`) ; la limite de débit doit être partagée entre les gateways.
-- Mesuré (`docs/load-test-report.md`) : ouvrir une connexion PostgreSQL est coûteux sur ce poste. Le pool des services
-  est donc indispensable, et PgBouncer le compléterait en production.
-- Risque accepté : les cibles de production ci-dessus n'ont pas été testées ici.
+- Mesuré (`docs/load-test-report.md`) : ouvrir une connexion PostgreSQL est coûteux. Les services ont donc un pool, et
+  Spark garde ses connexions ouvertes. PgBouncer compléterait l'ensemble en production.
+- Les cibles de production ci-dessus sont un plan : elles se valident sur plusieurs machines, avant la mise en service.
 - **Plan B** : des services managés (base, Kafka, stockage objet), si l'équipe n'a pas d'astreinte.

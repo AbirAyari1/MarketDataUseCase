@@ -237,7 +237,8 @@ def api(lines: list[str]) -> None:
     }
     lines += ["## B1. Temps de réponse des API (lecture seule)", "",
               "Appels directs aux services, car la gateway limite volontairement chaque adresse à 30 requêtes/s. 10 s par palier, "
-              "après une mise en route non mesurée ; une seule instance par service, client et serveur sur la même machine.", "",
+              "après une mise en route non mesurée ; une seule instance par service, client et serveur sur la même machine. "
+              "Aux paliers de 30 et 60 clients, le poste est saturé, car il porte à la fois les clients, les services et les bases : ces paliers cherchent le plafond.", "",
               "| API | Clients | Requêtes/s | p50 | p95 | p99 | Erreurs |", "|---|---|---|---|---|---|---|"]
     for label, (method, url, body) in targets.items():
         with ThreadPoolExecutor(15) as pool:  # mise en route, non mesurée : le service ouvre ses connexions
@@ -295,7 +296,7 @@ def main() -> int:
         with connect("postgres") as admin:
             admin.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
     api(lines)
-    lines += [f"**Résultat : {'intégrité conservée sous charge, aucune anomalie' if ok else 'ANOMALIES DÉTECTÉES'}.**"]
+    lines[4:4] = [f"**Résultat : {'intégrité conservée sous charge, aucune anomalie' if ok else 'ANOMALIES DÉTECTÉES'}.**", ""]
     (ROOT / "docs" / "load-test-report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     return 0 if ok else 1

@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg
 
@@ -24,13 +26,29 @@ SATURATION_PCT = float(os.environ["ALERT_SATURATION_PCT"])
 CURRENCY = os.environ.get("REPORTING_CURRENCY", "EUR")
 
 _conninfo = None
+_connections: dict[str, psycopg.Connection] = {}
 
 
-def _connect() -> psycopg.Connection:
+@contextmanager
+def _transaction(sink: str) -> Iterator[psycopg.Cursor]:
+    """Une transaction (tout ou rien) sur la connexion gardée ouverte pour ce sink.
+
+    Ouvrir une connexion PostgreSQL crée un processus, lent sous Windows : on ne la rouvre pas à chaque micro-batch.
+    Une connexion par sink : les requêtes Spark tournent en parallèle, mais les lots d'une même requête se suivent."""
     global _conninfo
-    if _conninfo is None:
-        _conninfo = pg_conninfo()
-    return psycopg.connect(_conninfo)
+    conn = _connections.get(sink)
+    if conn is not None:
+        try:
+            conn.execute("SELECT 1")  # PostgreSQL redémarré entre deux lots : on rouvre au lieu d'échouer
+        except psycopg.Error:
+            conn.close()
+            conn = None
+    if conn is None:
+        if _conninfo is None:
+            _conninfo = pg_conninfo()
+        conn = _connections[sink] = psycopg.connect(_conninfo, autocommit=True)
+    with conn.transaction(), conn.cursor() as cur:
+        yield cur
 
 
 def _alert(cur, alert_id, alert_type, severity, title, details, event_time) -> None:
@@ -46,7 +64,7 @@ def write_order_metrics(batch_df, batch_id: int) -> None:
     rows = batch_df.collect()
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("order_metrics") as cur:
         for r in rows:
             cur.execute(
                 """INSERT INTO analytics.order_metrics(window_start, window_end, orders_created, orders_paid, orders_failed, revenue_cents, updated_at)
@@ -84,7 +102,7 @@ def write_payment_failures(batch_df, batch_id: int) -> None:
     rows = batch_df.collect()
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("payment_failures") as cur:
         for r in rows:
             amount = f"{r.total_cents / 100:.2f} {r.currency}"
             details = {"order_id": r.order_id, "customer_id": r.customer_id, "total_cents": r.total_cents, "reason": r.failure_reason}
@@ -109,7 +127,7 @@ def write_card_testing(batch_df, batch_id: int) -> None:
     rows = [r for r in batch_df.collect() if r.failures >= CARD_TESTING_MIN_FAILURES]
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("card_testing") as cur:
         for r in rows:
             details = {"rule": "card_testing", "customer_id": r.customer_id, "failures": r.failures,
                        "window_minutes": CARD_TESTING_WINDOW_MIN, "threshold": CARD_TESTING_MIN_FAILURES,
@@ -136,7 +154,7 @@ def write_click_metrics(batch_df, batch_id: int) -> None:
     rows = batch_df.collect()
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("click_metrics") as cur:
         for r in rows:
             cur.execute(
                 """INSERT INTO analytics.click_metrics(window_start, window_end, events, sessions, add_to_cart, checkouts, updated_at)
@@ -151,7 +169,7 @@ def write_abandoned_carts(batch_df, batch_id: int) -> None:
     rows = batch_df.collect()
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("abandoned_carts") as cur:
         for r in rows:
             value = (r.cart_value_cents or 0) / 100
             # Début de session dans l'identifiant : un même visiteur de la boutique (même session_id) peut abandonner
@@ -169,7 +187,7 @@ def write_stock(batch_df, batch_id: int) -> None:
     rows = batch_df.collect()
     if not rows:
         return
-    with _connect() as conn, conn.cursor() as cur:
+    with _transaction("stock") as cur:
         for r in rows:
             cur.execute(
                 """INSERT INTO analytics.stock_state(product_id, warehouse_id, warehouse_name, capacity_units, quantity, reserved, low_threshold, event_time)

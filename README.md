@@ -31,12 +31,12 @@ Dossier technique : [`docs/dossier-technique.md`](docs/dossier-technique.md).
 |---|---|---|
 | 1. Stockage | Schéma par service, rôles isolés, FK + CHECK, transactions, partitionnement mensuel, index mesurés (EXPLAIN), sauvegarde **restaurée et vérifiée** | `db/`, `docs/explain-results.txt`, `docs/backup-restore-report.md` |
 | 2. Lakehouse | 4 zones Delta sur S3, ingestion batch (PostgreSQL, MongoDB) et streaming (Kafka), qualité + quarantaine, pseudonymisation, catalogue, time travel | `data/lakehouse/`, `docs/data-catalog.md`, `docs/quality-report.json` |
-| 3. Plateforme & API | 5 microservices + API dashboard, REST **et** GraphQL contract-first versionnés `/v1`, gateway, JWT/RBAC, Saga, **outbox transactionnel**, idempotence, timeout/retry/circuit breaker/bulkhead, logs JSON, métriques | `contracts/`, `services/`, `gateway/`, `libs/market_common/` |
+| 3. Plateforme & API | 8 services FastAPI, REST **et** GraphQL contract-first versionnés `/v1`, gateway, JWT/RBAC, Saga, **outbox transactionnel**, idempotence, timeout/retry/circuit breaker/bulkhead, logs JSON, métriques | `contracts/`, `services/`, `gateway/`, `libs/market_common/` |
 | 4. Temps réel | Kafka + Spark Streaming : fenêtres 1 min, watermark, session, dédoublonnage, checkpoint, exactly-once, 7 types d'alertes, métriques du flux (lag). Clics de la **vraie boutique** suivis (`POST /v1/events/clicks`, sans donnée personnelle) en plus du simulateur | `data/streaming/`, `data/producer/`, `contracts/openapi/clickstream.v1.yaml`, ADR-011 |
 | Moteur batch | Ordonnanceur de jobs déclarés dans un fichier : partitions (01:00), contrôle de cohérence commandes / paiements / stock (01:15), sauvegarde (01:30), pipeline Lakehouse Spark enchaîné après la sauvegarde, rechargement du graphe (03:30). File unique, rattrapage au démarrage, nouveaux essais, pause du streaming pendant Spark, historique en base, alertes, panneau dans l'onglet Observabilité | `services/batch-engine/`, `platform/batch/jobs.yaml`, `contracts/openapi/batch.v1.yaml`, ADR-009 |
 | Bonus. Recommandations | « Les clients qui ont acheté ceci ont aussi acheté… » : graphe **Neo4j** chargé par l'API du service Commandes puis tenu à jour par Kafka (~1 s), score cosinus pondéré par l'ancienneté, aucune donnée client dans le graphe | `services/recommendation-service/`, `contracts/openapi/recommendations.v1.yaml`, ADR-008 |
 
-Les choix sont argumentés dans **`docs/adr/`** (ADR-001 à ADR-014), une fiche d'une page par décision : contexte, options,
+Les choix sont argumentés dans **`docs/adr/`** (ADR-001 à ADR-015), une fiche d'une page par décision : contexte, options,
 décision (CAP/BASE), conséquences et plan B. Les versions détaillées (mesures, incidents) sont dans `docs/adr/details/`.
 
 ## Prérequis (installés une fois)
@@ -222,12 +222,13 @@ scripts/         lancement des briques, démonstrations, génération des PDF de
   déplacé dans `logs\archive\<service>_<date>.log` au lieu d'être écrasé ; les archives de plus de 14 jours sont
   effacées (`LOG_RETENTION_DAYS`) : ils contiennent des identifiants d'utilisateurs (RGPD, limitation de conservation).
 
-## Limites connues (et suites)
+## Passage en production (étapes suivantes)
 
-- Observabilité : les traces s'arrêtent à Kafka (le contexte n'est pas encore transporté dans les événements jusqu'au
-  job Spark) et Jaeger les garde en mémoire (perdues à son redémarrage). Les alertes s'affichent dans Grafana sans
-  notification (Alertmanager à brancher sur un e-mail ou un canal d'équipe).
+Le détail est dans le dossier technique, section 13.
+
+- Observabilité : transporter la trace dans les événements Kafka jusqu'à Spark, stockage durable pour Jaeger (en mémoire
+  aujourd'hui), et notification des alertes Grafana par e-mail ou canal d'équipe (Alertmanager).
 - Intégration continue (`.github/workflows/ci.yml`) : tests unitaires et contrôle des contrats à chaque push. Les tests
   d'intégration et de bout en bout demandent PostgreSQL ou la plateforme lancée : ils se lancent sur le poste.
-- JWT HS256 (RS256 en production, ADR-005). L'outbox garantit « au moins une fois » : les consommateurs
-  dédoublonnent (event_id pour Spark, commande pour Neo4j) ; pas de transaction Kafka de bout en bout (ADR-010).
+- JWT HS256 (RS256 en production, ADR-005). L'outbox livre chaque événement « au moins une fois », et les consommateurs
+  écartent les doublons (event_id pour Spark, commande pour Neo4j) : chaque événement ne compte qu'une fois (ADR-010).

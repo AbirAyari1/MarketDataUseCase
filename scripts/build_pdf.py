@@ -206,7 +206,7 @@ def dossier() -> None:
                 + "".join(f"<li>{html.escape(a)}</li>" for a in annexes) + "</ol></section>")
     render("dossier-technique.pdf", "Qallaline — Dossier technique", "Dossier technique",
            cover("Dossier technique", "Plateforme data e-commerce",
-                 "Stockage SQL et NoSQL, Data Lake, microservices et API, traitement temps réel") + toc_html + chapters(md(body), flow=("2.", "3.", "5.", "7.", "8.", "9.", "10.", "11.", "12.", "13.", "Annexe B", "Annexe C")))
+                 "Stockage SQL et NoSQL, Data Lake, microservices et API, traitement temps réel") + toc_html + chapters(md(body), flow=("2.", "3.", "4.", "5.", "7.", "8.", "9.", "10.", "11.", "12.", "13.", "Annexe B", "Annexe C")))
 
 
 # ---------------------------------------------------------------- recueil des ADR

@@ -23,17 +23,17 @@ sujet demande de dire, rôle par rôle, si le temps réel est utile.
 | analyst | Ventes du jour, paniers abandonnés | Moyenne | Fenêtres de 1 min pré-agrégées, session de 2 min (démo) ou 30 min (production) | fraîcheur < 60 s, temps de réponse de l'API |
 | catalog_manager | Voir un prix modifié | **Faible** | **Pas de streaming** : API GraphQL directe, effet immédiat | erreurs des mutations |
 
-**CAP/BASE** : le streaming accepte d'être **cohérent à terme** (BASE). Un chiffre du jour peut avoir quelques
+**CAP/BASE** : le streaming accepte d'être **cohérent à terme** (BASE). Un chiffre du jour peut avoir une à quelques
 secondes de retard, mais il ne doit jamais compter deux fois le même événement (exactly-once, ADR-003). Les
 décisions qui exigent l'exactitude (réserver, payer) restent dans les API et PostgreSQL.
 
 ## Conséquences
-- Le catalogue n'est pas en streaming : c'est un choix, pas un oubli. Une API suffit, avec un effet en moins d'1 s.
+- Le catalogue reste hors du streaming, par choix : une API suffit, avec un effet en moins d'1 s.
 - Les analyses de fond (ventes par catégorie et région, entonnoir) passent par le batch Lakehouse : moins cher,
   rejouable et versionné.
-- Mesures sur le poste : micro-batch réglé à 5 s lors de la mesure (1 s aujourd'hui), et un retard d'environ 250 événements rattrapé en un batch après
-  redémarrage.
+- Mesures sur le poste : alerte de paiement refusé en 0,8 s (médiane) et 1,3 s (p95), pour 2 s visées (ADR-003) ; environ
+  250 événements en retard rattrapés en un seul batch après un redémarrage.
 - Risque : sur une machine chargée, le streaming peut prendre du retard. Le lag est surveillé et alerte au-delà de
   1 000 messages.
 - **Plan B** : si la mémoire manque, `start-all.ps1 -NoStreaming` coupe le streaming. Les tableaux s'appuient alors
-  sur le batch. Pour descendre sous 2 s (paiement), passer à Flink, ou au mode temps réel de Spark quand il gérera l'état (ADR-003).
+  sur le batch. Pour descendre nettement sous la seconde, passer à Flink, ou au mode temps réel de Spark quand il gérera l'état (ADR-003).

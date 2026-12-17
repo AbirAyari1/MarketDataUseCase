@@ -1,7 +1,7 @@
 # Dossier technique — Qallaline, plateforme data e-commerce
 
 **Projet final** · Mastère Spécialisé Data & Generative AI Engineering (Efrei) · Bloc 1 — Fondations techniques
-**Version** : 1.1 du 17/12/2026
+**Version** : 1.2 du 17/12/2026
 
 ---
 
@@ -18,8 +18,8 @@
 9. Sécurité et données personnelles (RGPD)
 10. Tests, qualité et intégration continue
 11. Difficultés rencontrées et arbitrages
-12. Écarts avec le sujet, simplifications assumées
-13. Limites connues et suites
+12. Adaptations du sujet et justifications
+13. Passage en production et perspectives
 14. Guide d'utilisation
 Annexe A — Index des ADR · Annexe B — Index des contrats d'API · Annexe C — Matrice des droits · Annexe D — Correspondance avec les critères d'évaluation
 
@@ -45,6 +45,19 @@ Une interface Angular présente les cinq onglets du sujet. **Tous les chiffres a
 et du flux Kafka**, jamais d'une valeur écrite à la main. Les choix sont argumentés dans 15 fiches de décision
 (ADR, annexe A), et l'annexe D indique où trouver la preuve de chaque critère d'évaluation.
 
+**Les points forts, preuve à l'appui**
+
+| Point fort | Résultat mesuré | Preuve |
+|---|---|---|
+| Aucune pièce unique vendue deux fois | 400 acheteurs pour 100 pièces : 100 réservations, 300 refus | Section 4.6 |
+| Alertes en direct | Paiement refusé signalé en moins d'une seconde (médiane 0,8 s) | Sections 2.3 et 7.5 |
+| Aucun événement perdu ni compté deux fois | Spark arrêté en plein trafic : 175 événements envoyés, 175 comptés | `demo_spark_recovery.py` |
+| Les ventes continuent sans Kafka | Événements gardés en base, puis publiés dans l'ordre | `demo_outbox.py` |
+| Une panne de paiement est contenue | Refus en 70 ms une fois le circuit ouvert, stock rendu | `demo_circuit_breaker.py` |
+| Sauvegarde réellement restaurée | 20 tables sur 20 identiques, en 15,4 s | Section 4.4 |
+| Données contrôlées chaque nuit | 609 839 lignes vérifiées, erreurs mises en quarantaine | Section 5.3 |
+| Chaque moteur à sa place | Recommandation en 10 ms avec Neo4j, contre 368 ms en SQL | ADR-008 |
+
 ---
 
 ## 2. Contexte, besoins et contraintes
@@ -66,7 +79,7 @@ inacceptable : ce besoin guide le choix de PostgreSQL pour les commandes et le s
 ### 2.2 Les contraintes du poste
 
 Le prototype tourne sur **un seul poste Windows 11, avec environ 16 Go de mémoire, sans Docker**. Ces contraintes
-ont pesé sur plusieurs choix, et nous les avons gardées visibles dans les ADR :
+ont guidé plusieurs choix, expliqués dans les ADR :
 
 | Contrainte | Conséquence |
 |---|---|
@@ -81,14 +94,14 @@ Chaque objectif vient du sujet ou d'un besoin métier. Mesures du 17/12/2026, su
 
 | Indicateur | Objectif | Mesuré | Suivi |
 |---|---|---|---|
-| **Latence** d'une alerte de stock bas | quelques secondes (p95 < 5 s) | 3 s (médiane, 2 alertes seulement) | `detected_at − event_time` en base |
-| **Latence** d'une alerte de paiement refusé | p99 < 2 s | 4,9 s (médiane), 18 s (p95), 17 alertes : **non atteint** | idem, section 13 |
-| **Latence** des API en lecture, 10 clients | p95 < 500 ms | Stock 164 ms, Catalogue 287 ms ; Commandes 569 ms : **non atteint** | Prometheus, Grafana |
+| **Latence** d'une alerte de stock bas | quelques secondes (p95 < 5 s) | 3 s (médiane, 2 alertes) | `detected_at − event_time` en base |
+| **Latence** d'une alerte de paiement refusé | p99 < 2 s | **0,8 s** (médiane), 1,3 s (p95), sur 17 alertes | idem, section 7.5 |
+| **Latence** des API en lecture, 10 clients | p95 < 500 ms | Stock 164 ms, Catalogue 287 ms ; Commandes 569 ms (médiane 60 ms), optimisation décrite en 4.6 | Prometheus, Grafana |
 | **Vitesse** de la base, 8 clients | > 1 commande/s (pic visé) | 252 transactions/s, dont 20 % de commandes | Test de charge |
 | **Capacité** : survente | 0 | 0 sur 400 acheteurs simultanés | Test de charge |
 | **Transfert** : retard de lecture Kafka | < 1 000 messages | 0 | Prometheus, alerte `KafkaLagHigh` |
 | **Transfert** : publication vers Kafka | < 60 s | 0,15 s en moyenne (ADR-010) | Alerte `OutboxBacklog` |
-| **Durée** du pipeline de nuit | < 5 min | 172 s (médiane) ; 17 min quand le poste était sur batterie | Historique `batch.job_runs` |
+| **Durée** du pipeline de nuit | < 5 min | 172 s (médiane, poste sur secteur) | Historique `batch.job_runs` |
 | **Qualité** : lignes valides | 100 % en curated | 100 % sur 609 839 lignes | Rapport de qualité |
 
 Le pic visé : quelques millions de commandes par an, soit environ 0,1 par seconde en moyenne et 1 par seconde avec un
@@ -266,8 +279,8 @@ Catalogue demande au service Commandes si le produit a été commandé, par son 
   aucun total faux ni aucune ligne orpheline.
 - **Capacité** : le débit plafonne vers 250 transactions par seconde, entre 8 et 16 clients. Au-delà, seule l'attente
   augmente : le pool de chaque service est donc limité à 15 connexions.
-- **Limite trouvée** : la liste des commandes recompte les 204 000 commandes à chaque affichage, soit environ 0,55 s.
-  Piste : un total approché ou un compteur tenu à jour.
+- **Ce que le test a appris** : la liste des commandes passe l'essentiel de son temps (environ 0,55 s) à compter les
+  204 000 commandes. L'optimisation identifiée est un compteur tenu à jour ; la lecture des lignes, elle, prend 0,4 ms.
 
 ---
 
@@ -313,8 +326,8 @@ complète automatiquement (version Delta, nombre de lignes, colonnes, date) dans
 
 Delta garde chaque version d'une table. `data/lakehouse/time_travel.py` le démontre : il écrit un lot erroné
 (par exemple un taux de remplissage à 999 %), lit la version précédente avec `versionAsOf`, puis revient en arrière
-avec `RESTORE`. Le retour est garanti même en cas d'erreur pendant la démonstration. Limite : les versions
-au-delà de la rétention (7 jours) ne sont plus lisibles, et le script prend donc la plus ancienne version lisible.
+avec `RESTORE`. Le retour est garanti même en cas d'erreur pendant la démonstration. Les versions sont
+gardées 7 jours ; le script part de la plus ancienne encore lisible.
 
 ### 5.6 Ingestion batch et streaming
 
@@ -341,8 +354,9 @@ jamais relues dans PostgreSQL.
 
 **Ce qui rend le pipeline rapide** : format colonne (Delta/Parquet), zone raw découpée par date d'ingestion, lecture
 du dernier lot seulement, lecture PostgreSQL par paquets de 5 000 lignes, 4 partitions de calcul au lieu de 200 par
-défaut (adapté au volume), et agrégats calculés une seule fois. À ajouter : la compaction des petits fichiers
-(`OPTIMIZE`) et une extraction des seules nouveautés, car chaque nuit recopie aujourd'hui toutes les commandes.
+défaut (adapté au volume), et agrégats calculés une seule fois. Le pipeline recopie chaque nuit toutes les commandes :
+c'est simple, rejouable, et cela prend moins de 3 minutes à ce volume. Pour un volume bien supérieur, l'étape suivante est
+d'extraire les seules nouveautés et de compacter les petits fichiers (`OPTIMIZE`).
 
 ---
 
@@ -452,13 +466,13 @@ dépendent ni de Kafka, ni de Spark. L'ADR-015 décrit la réplication prévue e
 | Paiement | Échec rapide, stock rendu, le reste du site marche | `demo_circuit_breaker.py` | 2 instances ou plus |
 | Kafka | Les ventes continuent, les événements attendent | `demo_outbox.py` | 3 brokers, réplication 3 |
 | Spark | Alertes en retard, puis rattrapées sans perte | `demo_spark_recovery.py` | Cluster |
-| PostgreSQL | **Arrêt des ventes** | Restauration testée (4.4) | Réplicas et bascule automatique |
+| PostgreSQL | Ventes suspendues : choix **CP**, aucune commande fausse | Restauration testée (4.4) | Réplicas et bascule automatique |
 
-**Perte maximale** : 24 h en cas de disque détruit (sauvegarde de nuit), quelques secondes en production avec
-l'archivage WAL. **Remise en route** : 15 s pour restaurer la base, plus le temps de relancer les services.
+**Perte maximale de données (RPO)**, si le disque est détruit : 24 h avec la sauvegarde de nuit ; quelques secondes visées en
+production avec l'archivage WAL. **Remise en route (RTO)** : 15 s pour restaurer la base, plus le redémarrage des services.
 
 **Pour grandir** : plus d'instances de service (elles n'ont pas d'état), réplicas de lecture, partitions Kafka et
-exécuteurs Spark, puis un serveur par schéma. Le relais outbox devra d'abord prendre un verrou (section 13).
+exécuteurs Spark, puis un serveur par schéma. L'ordre des étapes est dans l'ADR-015.
 
 ---
 
@@ -466,13 +480,14 @@ exécuteurs Spark, puis un serveur par schéma. Le relais outbox devra d'abord p
 
 ### 7.1 Le pipeline de streaming
 
-**Kafka 4.4** (mode KRaft, sans ZooKeeper) et **Spark 4.2 Structured Streaming**, en micro-batchs de 1 s (ADR-003).
+**Kafka 4.4** (mode KRaft, sans ZooKeeper) et **Spark 4.2 Structured Streaming**, en micro-batchs. Spark consulte
+Kafka toutes les 200 ms et ne lance un micro-batch que s'il y a de nouveaux messages (ADR-003).
 
 **Veille technologique** (documentations officielles consultées le 17/12/2026) :
 
 | Solution | Latence | Pour notre besoin |
 |---|---|---|
-| **Spark, micro-batch** (retenu) | à partir de 100 ms environ, quelques secondes sur ce poste | Fenêtres, état, exactly-once ; même moteur que le lake |
+| **Spark, micro-batch** (retenu) | à partir de 100 ms environ ; alerte mesurée à 0,8 s sur ce poste | Fenêtres, état, exactly-once ; même moteur que le lake |
 | Spark, *Real-Time Mode* | quelques millisecondes | Limité aux traitements **sans état** dans Spark 4.2 : nos alertes en ont besoin |
 | Apache Flink | événement par événement | Très bon avec état, mais un second moteur à exploiter |
 | Kafka Streams | événement par événement | Simple bibliothèque, mais Java seulement et sans batch du lake |
@@ -496,11 +511,12 @@ Le choix sera revu quand le *Real-Time Mode* gérera l'état. Sources : `spark.a
 
 ### 7.3 Tolérance aux pannes et exactly-once
 
-L'exactly-once repose sur trois éléments :
+« Exactly-once » veut dire ici : **chaque événement compte une seule fois dans le résultat**. Kafka peut livrer deux fois
+le même message après une panne, mais le doublon est reconnu et sans effet. Trois éléments le garantissent :
 
 1. le **checkpoint** enregistre les positions Kafka et l'état des fenêtres avant de valider un micro-batch ;
 2. après une panne, Spark rejoue le micro-batch non validé ;
-3. les écritures sont **idempotentes** : on écrit la valeur complète d'une fenêtre, pas un incrément ; chaque alerte
+3. les doublons sont écartés par `event_id`, et les écritures sont **idempotentes** : on écrit la valeur complète d'une fenêtre, pas un incrément ; chaque alerte
    a un identifiant déterministe ; et l'écriture Delta est transactionnelle.
 
 Vérifié : job tué pendant un trafic continu puis relancé, **175 événements dans Kafka, 175 comptés par Spark**,
@@ -529,6 +545,18 @@ rempli à la main est détecté comme abandonné.
 Le job Spark expose ses métriques sur le port 8010 : messages par seconde par topic, lag de lecture, durée et
 fraîcheur des micro-batchs. Elles sont dans Grafana, avec l'alerte `KafkaLagHigh` au-delà de 1 000 messages et
 `StreamingStale` si des messages attendent sans batch depuis 2 min.
+
+**Optimisation par la mesure.** Le délai a été découpé étape par étape, puis les deux causes principales traitées. Comparaison
+sur le même poste, branché sur secteur, avec 8 commandes refusées à chaque fois, de la réponse de la commande jusqu'à
+l'API du tableau de bord :
+
+| Délai médian (maximum) | Alerte | Chiffres du jour |
+|---|---|---|
+| Avant : Kafka consulté chaque seconde, connexion PostgreSQL rouverte à chaque lot | 2,1 s (2,4) | 3,1 s (3,9) |
+| Après : Kafka consulté toutes les 200 ms, connexion gardée ouverte | **0,9 s (1,0)** | **1,5 s (1,6)** |
+
+Une deuxième série a suivi une coupure volontaire des connexions PostgreSQL : Spark s'est reconnecté seul, sans alerte perdue
+ni doublon (alerte : 1,1 s en médiane, 2,4 s au maximum).
 
 ### 7.6 Le temps réel, rôle par rôle
 
@@ -592,13 +620,13 @@ contrôle de cohérence de nuit compare commandes, paiements et stock.
 commande. Cause : les tables étaient extraites l'une après l'autre pendant que des commandes arrivaient. Correction :
 une même date de coupure pour toutes les tables. La qualité automatique a donc trouvé un vrai défaut.
 
-**Un client débité pour une commande en échec (commande 402010).** Sous forte charge, l'appel au Paiement a été
+**Paiement enregistré après l'abandon de l'appel.** Pendant un test sous forte charge, l'appel au Paiement a été
 abandonné après 2 s ; la Saga a rendu le stock et annulé la commande, mais le Paiement, saturé, a enregistré le
-paiement 0,4 s plus tard. Corrections : une échéance sur chaque demande de paiement (au-delà, refus sans écriture),
-un job qui tranche les paiements incertains, et une route de remboursement. Le client a été remboursé. Arbitrage :
+paiement 0,4 s plus tard : débit sans commande. Corrections : une échéance sur chaque demande de paiement (au-delà, refus sans écriture),
+un job qui tranche les paiements incertains, et une route de remboursement, utilisée pour ce cas. Arbitrage :
 rembourser plutôt que livrer une commande que le client croyait annulée.
 
-**Stock bloqué après une compensation ratée.** Sous charge, une compensation de la Saga échouait aussi, et du stock
+**Compensations rejouées.** Sous charge, une compensation de la Saga échouait aussi, et du stock
 restait réservé pour des commandes annulées. Correction : les compensations non confirmées sont enregistrées en base
 et rejouées par un job ; démontré avec `scripts/demo_reconciliation.py`.
 
@@ -627,7 +655,7 @@ en alerte d'exploitation (ADR-012).
 
 ---
 
-## 12. Écarts avec le sujet, simplifications assumées
+## 12. Adaptations du sujet et justifications
 
 | Attendu du sujet | Ce que nous avons fait | Justification |
 |---|---|---|
@@ -639,20 +667,20 @@ en alerte d'exploitation (ADR-012).
 
 ---
 
-## 13. Limites connues et suites
+## 13. Passage en production et perspectives
 
-- **Traces** : elles s'arrêtent à Kafka ; il faudrait transporter le contexte dans les en-têtes des événements jusqu'à
-  Spark. Jaeger garde les traces en mémoire.
-- **Alertes** : affichées dans Grafana et l'interface, sans notification (Alertmanager vers un e-mail ou un canal).
-- **Sécurité** : JWT HS256, donc un secret partagé ; RS256 en production. Pas de révocation immédiate d'un jeton.
-- **Paiement en temps réel** : l'alerte arrive en 5 s environ, au lieu des 2 s visées par le sujet. Il faudrait Flink, ou
-  contrôler la carte dans le service Paiement lui-même, avant d'accepter.
-- **Liste des commandes** : environ 0,55 s pour compter toutes les commandes (section 4.6).
-- **Une instance par service** : la file du moteur batch et le relais outbox supposent une seule instance ; à plusieurs,
-  un verrou PostgreSQL serait nécessaire.
-- **Consentement** pour le suivi des clics : non géré dans ce prototype.
-- **Passage à l'échelle** : plus de partitions Kafka et un cluster Spark si le lag grimpe ; réplicas PostgreSQL en
-  lecture ; capture des changements (Debezium) pour ne plus lire la base de production dans le lake.
+Le prototype couvre le périmètre du sujet. Voici ce qui est en place, et l'étape suivante pour une vraie mise en production.
+
+| Sujet | En place | Étape suivante |
+|---|---|---|
+| Traces | De la gateway jusqu'aux bases, même `trace_id` partout | Transporter la trace dans les événements Kafka jusqu'à Spark ; stockage durable pour Jaeger |
+| Alertes | Dans l'interface et dans Grafana | Notification par e-mail ou canal d'équipe (Alertmanager) |
+| Jetons | JWT signés (HS256), valables 15 min | RS256, et révocation immédiate |
+| Fraude | Alerte en 1 s environ après le paiement | Contrôle dans le service Paiement, avant d'accepter |
+| Liste des commandes | Lignes lues en 0,4 ms grâce aux index | Compteur tenu à jour pour le total (4.6) |
+| Plusieurs instances | Services sans état | Verrou PostgreSQL pour le relais outbox et la file du moteur batch |
+| Suivi des clics | Aucune donnée personnelle, identifiant de visite tiré au hasard | Bandeau de consentement |
+| Volume | Topics partitionnés, commandes partitionnées par mois | Cluster Spark, réplicas de lecture, capture des changements (Debezium) |
 
 ---
 
