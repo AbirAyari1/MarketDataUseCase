@@ -18,7 +18,7 @@ Contrainte projet : tout en local, sans Docker, PostgreSQL 18 déjà installé.
 ## Décision
 **PostgreSQL**, choix **CP** du théorème CAP : en cas de partition réseau, on préfère refuser une commande
 plutôt que de vendre un stock qui n'existe plus. Organisation :
-- **un serveur, un schéma et un rôle par service** (`orders_svc`, `inventory_svc`, `payments_svc`, `auth_svc`) :
+- **un serveur, un schéma et un rôle par service** (schémas métier en troisième forme normale) :
   un service ne peut pas lire les tables d'un autre (vérifié : `permission denied for schema inventory`) ;
 - intégrité : FK dans un même schéma, `CHECK` sur quantités et montants (`reserved <= quantity`, `total_cents >= 0`) ;
 - **transactions** : commande + lignes + clé d'idempotence dans une seule transaction ; réservation de stock
@@ -32,7 +32,8 @@ plutôt que de vendre un stock qui n'existe plus. Organisation :
   (le service Commandes vérifie le produit auprès du Catalogue avant d'écrire).
 - La clé primaire de `orders` devient `(id, created_at)` (contrainte du partitionnement) ; l'unicité de la clé
   d'idempotence est portée par une table dédiée `orders.idempotency_keys`.
-- Sauvegarde : `pg_dump` quotidien testé par restauration (`db/backup_restore_test.py`, 600 000 lignes en 1,7 s,
-  comptes et sommes de contrôle identiques). En production : archivage WAL pour la restauration à un instant donné.
+- Sauvegarde : `pg_dump` quotidien testé par restauration (`docs/backup-restore-report.md`, contenu identique). En
+  production : archivage WAL pour la restauration à un instant donné, réplicas et bascule (ADR-015).
+- **Testé sous charge** (`docs/load-test-report.md`) : 400 acheteurs simultanés pour 100 pièces, aucune survente.
 - **Plan B / croissance** : serveur plus puissant, puis réplicas en lecture (dashboard, BI), puis découpage
   d'un schéma vers son propre serveur — le découpage par rôle et par schéma rend cette séparation directe.

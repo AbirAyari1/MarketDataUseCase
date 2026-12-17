@@ -1,6 +1,6 @@
 # ADR-003 — Kafka + Spark Structured Streaming, garantie exactly-once de bout en bout
 
-**Statut** : acceptée · **Volet** : 4 (temps réel) · **Date** : 15/11/2026
+**Statut** : acceptée · **Volet** : 4 (temps réel) · **Date** : 15/11/2026, veille mise à jour le 17/12/2026
 
 ## Contexte
 Il faut voir l'activité en direct et lever des alertes en quelques secondes : rupture proche sur des pièces
@@ -12,6 +12,7 @@ abandonnés. Chaque commande doit être **comptée une seule fois**, même aprè
 |---|---|---|
 | **Kafka + Spark Structured Streaming** | Fenêtres, watermark, état, checkpoint ; même moteur que le batch du Lakehouse ; écrit en Delta | JVM lourde (~1,7 Go en local), micro-batch (latence de quelques secondes) |
 | Kafka + Flink | Vraie latence événement par événement, état très performant | Deuxième moteur à maîtriser et à opérer, pas utilisé pour le batch |
+| Kafka Streams | Simple bibliothèque Java, sans cluster de calcul | Java seulement, pas de batch du lake, pas d'écriture Delta |
 | Polling SQL toutes les N secondes | Simple | Charge la base transactionnelle, pas de fenêtre ni d'état, pas de rejeu |
 
 ## Décision
@@ -34,7 +35,9 @@ une fois calculés : ni perte ni doublon. Kafka garde les messages tant que Spar
 
 ## Conséquences
 - Latence de bout en bout de quelques secondes (micro-batch 1 s + watermark pour les fenêtres) : adapté aux
-  rôles logistique et admin ; pour le paiement (p99 < 2 s visé) on passerait au mode continu ou à Flink.
+  rôles logistique et admin. Pour le paiement (p99 < 2 s visé), on passerait à Flink.
+- **Veille** : le *Real-Time Mode* de Spark descend sous les 100 ms, mais la documentation de Spark 4.2 le limite aux
+  traitements sans état, alors que nos alertes ont besoin de fenêtres et d'état. À réévaluer à chaque version.
 - Surveillance du flux exposée par le job (Prometheus, port 8010) : messages/s, lag Kafka, durée des batchs.
-- Sous Windows : Spark nécessite `winutils.exe` (HADOOP_HOME) et le driver fixé sur 127.0.0.1.
+- Sous Windows : une petite classe Java remplace `winutils.exe`, trop lent (micro-batch de plus d'une minute avant).
 - Plan B : si le lag grimpe, ajouter des partitions et des cœurs (`local[N]`), puis un vrai cluster.

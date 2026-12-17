@@ -1,11 +1,11 @@
 {
-  "batch_id": "20261216T203639-4efff5",
-  "run_at": "2026-12-16T20:38:35.793931+00:00",
+  "batch_id": "20261217T172416-43588e",
+  "run_at": "2026-12-17T17:36:03.037514+00:00",
   "datasets": [
     {
       "dataset": "orders",
-      "total": 203970,
-      "valid": 203970,
+      "total": 204063,
+      "valid": 204063,
       "rejected": 0,
       "failures_by_rule": {
         "order_id_not_null": 0,
@@ -20,8 +20,8 @@
     },
     {
       "dataset": "order_items",
-      "total": 405034,
-      "valid": 405034,
+      "total": 405131,
+      "valid": 405131,
       "rejected": 0,
       "failures_by_rule": {
         "quantity_positive": 0,
@@ -46,8 +46,8 @@
     },
     {
       "dataset": "customers",
-      "total": 452,
-      "valid": 452,
+      "total": 460,
+      "valid": 460,
       "rejected": 0,
       "failures_by_rule": {
         "customer_key_not_null": 0,
@@ -57,8 +57,8 @@
     },
     {
       "dataset": "stock_state",
-      "total": 117,
-      "valid": 117,
+      "total": 122,
+      "valid": 122,
       "rejected": 0,
       "failures_by_rule": {
         "quantity_positive": 0,

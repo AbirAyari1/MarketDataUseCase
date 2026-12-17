@@ -36,4 +36,4 @@ décisions qui exigent l'exactitude (réserver, payer) restent dans les API et P
 - Risque : sur une machine chargée, le streaming peut prendre du retard. Le lag est surveillé et alerte au-delà de
   1 000 messages.
 - **Plan B** : si la mémoire manque, `start-all.ps1 -NoStreaming` coupe le streaming. Les tableaux s'appuient alors
-  sur le batch. Pour descendre sous 2 s (paiement), passer au mode continu de Spark ou à Flink (ADR-003).
+  sur le batch. Pour descendre sous 2 s (paiement), passer à Flink, ou au mode temps réel de Spark quand il gérera l'état (ADR-003).

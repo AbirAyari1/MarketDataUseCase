@@ -30,10 +30,10 @@ BACKUPS = ROOT / "backups"
 TEST_DB = "market_restore_test"
 
 TABLES = [
-    "orders.customers", "orders.orders", "orders.order_items", "orders.idempotency_keys",
-    "inventory.warehouses", "inventory.stock", "inventory.reservations",
-    "payments.payments", "auth.users", "auth.roles", "auth.user_roles",
-    "analytics.order_metrics", "analytics.alerts", "analytics.stock_state",
+    "orders.customers", "orders.orders", "orders.order_items", "orders.idempotency_keys", "orders.outbox", "orders.saga_compensations",
+    "inventory.warehouses", "inventory.stock", "inventory.reservations", "inventory.outbox",
+    "payments.payments", "payments.test_cards", "auth.users", "auth.roles", "auth.user_roles",
+    "analytics.order_metrics", "analytics.click_metrics", "analytics.alerts", "analytics.stock_state", "batch.job_runs",
 ]
 # Somme de contrôle : détecte une restauration incomplète ou altérée (pas seulement un compte)
 CHECKSUMS = {

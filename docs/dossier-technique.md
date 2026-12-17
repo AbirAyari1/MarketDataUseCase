@@ -1,7 +1,7 @@
 # Dossier technique — Qallaline, plateforme data e-commerce
 
 **Projet final** · Mastère Spécialisé Data & Generative AI Engineering (Efrei) · Bloc 1 — Fondations techniques
-**Version** : 1.0 du 16/12/2026
+**Version** : 1.1 du 17/12/2026
 
 ---
 
@@ -21,7 +21,7 @@
 12. Écarts avec le sujet, simplifications assumées
 13. Limites connues et suites
 14. Guide d'utilisation
-Annexe A — Index des ADR · Annexe B — Index des contrats d'API · Annexe C — Matrice des droits
+Annexe A — Index des ADR · Annexe B — Index des contrats d'API · Annexe C — Matrice des droits · Annexe D — Correspondance avec les critères d'évaluation
 
 ---
 
@@ -30,7 +30,7 @@ Annexe A — Index des ADR · Annexe B — Index des contrats d'API · Annexe C 
 Le sujet décrit **Market**, un acteur fictif du e-commerce. Nous l'avons incarné par **Qallaline**, une
 boutique en ligne d'artisanat tunisien (poterie de Nabeul, kilims de Kairouan, bois d'olivier de Sfax, bijoux de
 Djerba), avec trois entrepôts : Tunis, Sfax et Nabeul. Le jeu de données compte environ 204 000 commandes,
-405 000 lignes de commande, 450 clients et 63 produits.
+405 000 lignes de commande, 460 clients et 63 produits.
 
 La plateforme livrée couvre les quatre volets du Bloc 1 :
 
@@ -42,8 +42,8 @@ La plateforme livrée couvre les quatre volets du Bloc 1 :
 | 4. Temps réel | Kafka 4.4 et Spark 4.2 Structured Streaming : fenêtres, watermark, état, checkpoint, exactly-once, 7 types d'alertes, suivi du débit et du lag |
 
 Une interface Angular présente les cinq onglets du sujet. **Tous les chiffres affichés viennent des bases, des API
-et du flux Kafka**, jamais d'une valeur écrite à la main. Les choix sont argumentés dans 14 fiches de décision
-(ADR, annexe A).
+et du flux Kafka**, jamais d'une valeur écrite à la main. Les choix sont argumentés dans 15 fiches de décision
+(ADR, annexe A), et l'annexe D indique où trouver la preuve de chaque critère d'évaluation.
 
 ---
 
@@ -74,6 +74,39 @@ ont pesé sur plusieurs choix, et nous les avons gardées visibles dans les ADR 
 | ~16 Go de mémoire | Jamais deux applications Spark en même temps, d'où un ordonnanceur à file unique (ADR-009). Neo4j limité à 256 Mo |
 | Port 8080 déjà pris | Gateway sur 8090, SeaweedFS reconfiguré |
 | Poste éteint la nuit | Rattrapage des traitements manqués au démarrage (ADR-009) |
+
+### 2.3 Indicateurs de performance : objectif, mesure, suivi
+
+Chaque objectif vient du sujet ou d'un besoin métier. Mesures du 17/12/2026, sur le poste, sauf mention contraire.
+
+| Indicateur | Objectif | Mesuré | Suivi |
+|---|---|---|---|
+| **Latence** d'une alerte de stock bas | quelques secondes (p95 < 5 s) | 3 s (médiane, 2 alertes seulement) | `detected_at − event_time` en base |
+| **Latence** d'une alerte de paiement refusé | p99 < 2 s | 4,9 s (médiane), 18 s (p95), 17 alertes : **non atteint** | idem, section 13 |
+| **Latence** des API en lecture, 10 clients | p95 < 500 ms | Stock 164 ms, Catalogue 287 ms ; Commandes 569 ms : **non atteint** | Prometheus, Grafana |
+| **Vitesse** de la base, 8 clients | > 1 commande/s (pic visé) | 252 transactions/s, dont 20 % de commandes | Test de charge |
+| **Capacité** : survente | 0 | 0 sur 400 acheteurs simultanés | Test de charge |
+| **Transfert** : retard de lecture Kafka | < 1 000 messages | 0 | Prometheus, alerte `KafkaLagHigh` |
+| **Transfert** : publication vers Kafka | < 60 s | 0,15 s en moyenne (ADR-010) | Alerte `OutboxBacklog` |
+| **Durée** du pipeline de nuit | < 5 min | 172 s (médiane) ; 17 min quand le poste était sur batterie | Historique `batch.job_runs` |
+| **Qualité** : lignes valides | 100 % en curated | 100 % sur 609 839 lignes | Rapport de qualité |
+
+Le pic visé : quelques millions de commandes par an, soit environ 0,1 par seconde en moyenne et 1 par seconde avec un
+facteur 10 pour les soldes.
+
+### 2.4 Gouvernance et concertation
+
+Les besoins métier viennent du sujet. Chaque décision a un interlocuteur désigné et un support prêt pour sa validation.
+
+| Interlocuteur | Décisions à valider | Support |
+|---|---|---|
+| Équipes métier (ventes, catalogue, logistique) | Seuils d'alerte, indicateurs, règles de qualité | Section 7.4, `quality.py`, seuils réglables dans `.env` |
+| Architecte de données | Moteurs, modèle, formats | ADR-001, 002, 004, 008 |
+| Architecte d'infrastructure | Disponibilité, montée en charge, déploiement | ADR-014, ADR-015 |
+| Gouvernance des données, DPO | Données personnelles, conservation, responsables | Section 9, catalogue de données |
+
+Chaque jeu de données du lake a un **responsable nommé par rôle** (`data/lakehouse/catalog.yaml`), et les données
+personnelles y sont signalées (`pii`).
 
 ---
 
@@ -128,6 +161,9 @@ ont pesé sur plusieurs choix, et nous les avons gardées visibles dans les ADR 
   schéma JSON.
 - **Le temps réel là où l'attente se paie.** Le streaming sert la logistique, la fraude et l'exploitation ; le
   catalogue reste une API directe, et les analyses de fond passent par le batch (ADR-007).
+- **Une architecture de type Lambda.** Un chemin rapide (Kafka, Spark Streaming, `analytics`) pour les dernières
+  minutes, et un chemin complet (lake, Spark de nuit, `consumption`) pour tout l'historique. Le même moteur Spark sert
+  aux deux. Kappa a été écarté : Kafka ne contient pas tout l'historique des clients, des produits et des commandes.
 
 ---
 
@@ -148,7 +184,7 @@ catalogue (mélangerait le catalogue et les données transactionnelles sur un m�
 
 ### 4.2 Modèle de données PostgreSQL
 
-Un serveur, une base `Market`, **quatre schémas et quatre rôles** :
+Un serveur, une base `Market`, **6 schémas et 20 tables**. Les quatre schémas métier ont chacun leur rôle :
 
 | Schéma | Rôle SQL | Tables principales |
 |---|---|---|
@@ -166,6 +202,19 @@ par `db/migrate.py`.
 sont écrites dans **une seule transaction**. La réservation de stock prend ses verrous `FOR UPDATE` dans un ordre
 fixe, ce qui évite les interblocages.
 
+**Normalisation.** Les quatre schémas métier sont en **troisième forme normale** : une table par objet, chaque colonne dépend de la clé
+entière et d'elle seule. Le stock dépend du couple (produit, entrepôt), la capacité de l'entrepôt seul ; la relation
+entre utilisateurs et rôles passe par `user_roles`. Trois redondances sont voulues :
+
+| Redondance | Raison |
+|---|---|
+| `order_items.unit_price_cents` | Prix **au moment de l'achat** : il ne doit pas changer avec le catalogue |
+| `orders.total_cents` | Montant débité, figé. Comparé chaque nuit au montant payé |
+| `order_items.order_created_at` | Nécessaire à la clé étrangère vers une table partitionnée |
+
+Le schéma `analytics` est, lui, volontairement dénormalisé : `stock_state` répète le nom et la capacité de l'entrepôt
+pour afficher l'écran sans jointure. Spark le recalcule, ce n'est pas la source de vérité.
+
 ### 4.3 Index et partitionnement
 
 Les index suivent les écrans : `(status, created_at DESC)` pour la liste des commandes, `(customer_id)`,
@@ -182,8 +231,8 @@ clé d'idempotence passe dans une table dédiée.
 
 `db/backup.py` fait un `pg_dump` et un export du catalogue MongoDB, chaque nuit à 01:30, en gardant les 7 dernières
 sauvegardes. `db/backup_restore_test.py` **restaure** dans une base neuve et compare table par table : nombre de
-lignes et sommes de contrôle. Résultat : sauvegarde de 12 Mo en 1,7 s, restauration en 2,1 s, **15 tables et le
-catalogue identiques** (`docs/backup-restore-report.md`). En production, on ajouterait l'archivage des journaux
+lignes et sommes de contrôle. Dernier test, le 17/12/2026 : sauvegarde de 13 Mo en 3,2 s, restauration en 15,4 s, **les
+20 tables et le catalogue identiques** (`docs/backup-restore-report.md`). En production, on ajouterait l'archivage des journaux
 WAL pour restaurer à un instant donné.
 
 ### 4.5 Le catalogue MongoDB
@@ -193,6 +242,32 @@ Un document par produit, avec un champ `attributes` libre et un champ `status` (
 unique sur `product_id`, `(category, status)`, et index texte en français sur `(name, description)`.
 Le CRUD est exposé en **GraphQL**. **Un produit déjà commandé n'est jamais supprimé, il est archivé** : le
 Catalogue demande au service Commandes si le produit a été commandé, par son API, jamais par sa base.
+
+| Type de données | Exemple | Stockage |
+|---|---|---|
+| Structurées | commandes, stock, paiements | PostgreSQL |
+| Semi-structurées | caractéristiques d'un produit, événements JSON | MongoDB, Kafka, zone raw du lake |
+| Non structurées | photos des produits | Stockage objet S3, servies par l'API du Catalogue |
+
+### 4.6 Tests de charge
+
+`tests/load/load_test.py` travaille sur une **copie jetable** de la base (204 066 commandes). Rapport complet :
+`docs/load-test-report.md`.
+
+| Clients simultanés | Transactions/s | p50 | p95 | Échecs |
+|---|---|---|---|---|
+| 1 | 76 | 14 ms | 25 ms | 0 |
+| 8 | 252 | 32 ms | 59 ms | 0 |
+| 16 | 250 | 54 ms | 149 ms | 0 |
+| 32 | 198 | 107 ms | 565 ms | 0 |
+
+- **Intégrité** : 400 acheteurs demandent en même temps les 100 dernières pièces, par le vrai code du service Stock.
+  Résultat : 100 réservations, 300 refus, stock à zéro, **aucune survente**. Après 4 972 commandes créées sous charge,
+  aucun total faux ni aucune ligne orpheline.
+- **Capacité** : le débit plafonne vers 250 transactions par seconde, entre 8 et 16 clients. Au-delà, seule l'attente
+  augmente : le pool de chaque service est donc limité à 15 connexions.
+- **Limite trouvée** : la liste des commandes recompte les 204 000 commandes à chaque affichage, soit environ 0,55 s.
+  Piste : un total approché ou un compteur tenu à jour.
 
 ---
 
@@ -250,6 +325,25 @@ au-delà de la rétention (7 jours) ne sont plus lisibles, et le script prend do
 - **Orchestration** : un ordonnanceur maison à file unique (ADR-009) enchaîne sauvegarde → pipeline, vérifie
   qu'il reste 1,8 Go de mémoire libre, et met le streaming en pause pendant Spark.
 
+### 5.7 Analyses multidimensionnelles et performance du pipeline
+
+La zone consumption croise les mesures (commandes, pièces, chiffre d'affaires) avec des **axes d'analyse** :
+
+| Table | Axes | Mesures |
+|---|---|---|
+| `daily_sales_by_category` | jour, catégorie, devise | commandes, pièces, chiffre d'affaires |
+| `sales_by_region` | région de l'artisan, devise | commandes, pièces, chiffre d'affaires |
+| `warehouse_fill` | entrepôt | capacité, occupé, réservé, taux |
+| `funnel_daily` | jour | sessions, paniers, achats, taux d'abandon |
+
+Toute autre question se calcule depuis curated, qui garde le détail de chaque ligne. Les tables lourdes ne sont donc
+jamais relues dans PostgreSQL.
+
+**Ce qui rend le pipeline rapide** : format colonne (Delta/Parquet), zone raw découpée par date d'ingestion, lecture
+du dernier lot seulement, lecture PostgreSQL par paquets de 5 000 lignes, 4 partitions de calcul au lieu de 200 par
+défaut (adapté au volume), et agrégats calculés une seule fois. À ajouter : la compaction des petits fichiers
+(`OPTIMIZE`) et une extraction des seules nouveautés, car chaque nuit recopie aujourd'hui toutes les commandes.
+
 ---
 
 ## 6. Volet 3 — Plateforme scalable & API
@@ -282,7 +376,16 @@ en bout valide les vraies réponses de l'API Dashboard contre son contrat.
 
 **NGINX** sur le port 8090 est la seule porte d'entrée (ADR-005). Chaque appel `/api/v1/*` est d'abord vérifié
 par une sous-requête vers `GET /v1/auth/verify` : jeton absent, mal signé ou expiré, et c'est 401. La gateway
-limite aussi les appels : 30 par seconde et par adresse IP, et 10 par minute sur la connexion.
+limite aussi les appels. Au-delà du quota, la réponse est **429**, et l'appelant doit attendre avant de réessayer :
+
+| Route | Quota par adresse IP | Réserve pour une rafale |
+|---|---|---|
+| API (`/api/v1/*`) | 30 par seconde | 60 |
+| Connexion et inscription | 10 par minute | 10 |
+| Suivi des clics | 5 par seconde | 20 |
+| Photos | 30 par seconde | 120 |
+
+Vérifié : sur 300 appels envoyés d'un coup, 86 acceptés et 214 refusés en 429.
 
 **Chaque service vérifie ensuite le rôle** avec une dépendance réutilisable, `require_roles("analyst", "admin")`, et
 le Catalogue contrôle chaque requête et chaque mutation GraphQL. Rôle insuffisant : 403. Chaque refus est écrit dans
@@ -339,6 +442,24 @@ Tout démarre avec **une commande** : `powershell -ExecutionPolicy Bypass -File 
 utiliser Docker est justifié dans ADR-014 : contraintes du poste et mémoire. Chaque service est déjà prêt pour un
 conteneur (configuration par variables d'environnement, sonde `/health`, aucune donnée sur son disque).
 
+### 6.8 Disponibilité et montée en charge
+
+Le prototype tourne sur un seul poste. Il est conçu pour que la **panne d'un service reste locale** : les ventes ne
+dépendent ni de Kafka, ni de Spark. L'ADR-015 décrit la réplication prévue en production.
+
+| Panne | Effet aujourd'hui | Preuve | En production |
+|---|---|---|---|
+| Paiement | Échec rapide, stock rendu, le reste du site marche | `demo_circuit_breaker.py` | 2 instances ou plus |
+| Kafka | Les ventes continuent, les événements attendent | `demo_outbox.py` | 3 brokers, réplication 3 |
+| Spark | Alertes en retard, puis rattrapées sans perte | `demo_spark_recovery.py` | Cluster |
+| PostgreSQL | **Arrêt des ventes** | Restauration testée (4.4) | Réplicas et bascule automatique |
+
+**Perte maximale** : 24 h en cas de disque détruit (sauvegarde de nuit), quelques secondes en production avec
+l'archivage WAL. **Remise en route** : 15 s pour restaurer la base, plus le temps de relancer les services.
+
+**Pour grandir** : plus d'instances de service (elles n'ont pas d'état), réplicas de lecture, partitions Kafka et
+exécuteurs Spark, puis un serveur par schéma. Le relais outbox devra d'abord prendre un verrou (section 13).
+
 ---
 
 ## 7. Volet 4 — Traitement temps réel
@@ -346,7 +467,18 @@ conteneur (configuration par variables d'environnement, sonde `/health`, aucune 
 ### 7.1 Le pipeline de streaming
 
 **Kafka 4.4** (mode KRaft, sans ZooKeeper) et **Spark 4.2 Structured Streaming**, en micro-batchs de 1 s (ADR-003).
-Flink a été écarté : un second moteur à maîtriser, alors que Spark sert aussi au batch du lake.
+
+**Veille technologique** (documentations officielles consultées le 17/12/2026) :
+
+| Solution | Latence | Pour notre besoin |
+|---|---|---|
+| **Spark, micro-batch** (retenu) | à partir de 100 ms environ, quelques secondes sur ce poste | Fenêtres, état, exactly-once ; même moteur que le lake |
+| Spark, *Real-Time Mode* | quelques millisecondes | Limité aux traitements **sans état** dans Spark 4.2 : nos alertes en ont besoin |
+| Apache Flink | événement par événement | Très bon avec état, mais un second moteur à exploiter |
+| Kafka Streams | événement par événement | Simple bibliothèque, mais Java seulement et sans batch du lake |
+
+Le choix sera revu quand le *Real-Time Mode* gérera l'état. Sources : `spark.apache.org/docs/4.2.1/streaming/real-time-mode.html`,
+`nightlies.apache.org/flink/flink-docs-stable` (checkpointing), `kafka.apache.org/documentation/streams`.
 
 | Topic | Clé | Partitions | Producteur |
 |---|---|---|---|
@@ -445,6 +577,7 @@ Le sujet demande où le streaming est vraiment utile. Notre arbitrage (ADR-007) 
 |---|---|---|---|
 | Unitaires | 56 | JWT et rôles (401 absent, expiré, mal signé ; 403), circuit breaker, cartes, moteur batch, contrats | À chaque push, dans GitHub Actions |
 | Intégration | 9 | Reprise de la Saga, partitions, sur une base PostgreSQL jetable | Sur le poste |
+| Charge | 3 scénarios | Survente, débit et intégrité de la base, temps de réponse et quotas des API | Sur le poste, base copiée |
 | Bout en bout | 115 | Parcours complets par la gateway : commandes, Saga, droits, outbox, catalogue, recommandations, contrat du tableau de bord | Sur le poste, plateforme lancée |
 
 Les tests de bout en bout ne contiennent aucune donnée en dur : ils lisent produits, prix, stocks et clients par les
@@ -512,6 +645,9 @@ en alerte d'exploitation (ADR-012).
   Spark. Jaeger garde les traces en mémoire.
 - **Alertes** : affichées dans Grafana et l'interface, sans notification (Alertmanager vers un e-mail ou un canal).
 - **Sécurité** : JWT HS256, donc un secret partagé ; RS256 en production. Pas de révocation immédiate d'un jeton.
+- **Paiement en temps réel** : l'alerte arrive en 5 s environ, au lieu des 2 s visées par le sujet. Il faudrait Flink, ou
+  contrôler la carte dans le service Paiement lui-même, avant d'accepter.
+- **Liste des commandes** : environ 0,55 s pour compter toutes les commandes (section 4.6).
 - **Une instance par service** : la file du moteur batch et le relais outbox supposent une seule instance ; à plusieurs,
   un verrou PostgreSQL serait nécessaire.
 - **Consentement** pour le suivi des clics : non géré dans ce prototype.
@@ -527,7 +663,7 @@ Java 17, Kafka, NGINX, SeaweedFS, Prometheus, Grafana, Jaeger, Neo4j). Copier `.
 
 **Démarrer et arrêter** :
 ```powershell
-powershell -ExecutionPolicy Bypass -File start-all.ps1     # -NoStreaming : sans Spark ; -NoBatch : jobs à la main
+powershell -ExecutionPolicy Bypass -File start-all.ps1   # options : -NoStreaming, -NoBatch
 powershell -ExecutionPolicy Bypass -File stop-all.ps1
 ```
 
@@ -548,6 +684,7 @@ passe `DEMO_PASSWORD` du `.env`.
 | 401, 401 expiré, 403, 200 sur le même appel | `.venv\Scripts\python scripts\demo_jeton_expire.py` |
 | Time-travel Delta | `.venv\Scripts\python data\lakehouse\time_travel.py` |
 | Quarantaine des données fausses | `.venv\Scripts\python data\lakehouse\quality_demo.py` |
+| Test de charge (environ 6 min) | `.venv\Scripts\python tests\load\load_test.py` |
 | EXPLAIN avant / après | `powershell -File scripts\demo-explain.ps1` |
 | Sauvegarde et restauration | `.venv\Scripts\python db\backup_restore_test.py` |
 
@@ -571,6 +708,7 @@ passe `DEMO_PASSWORD` du `.env`.
 | 012 | Cartes de test et règles de fraude | 3, 4 |
 | 013 | Traces OpenTelemetry et Jaeger | 3 |
 | 014 | Déploiement local sans Docker | 3 |
+| 015 | Disponibilité et montée en charge | 1, 2, 3, 4 |
 
 Chaque fiche tient sur une page : contexte, options, décision avec l'arbitrage CAP/BASE, conséquences et plan B. Les
 versions détaillées sont dans `docs/adr/details/`.
@@ -608,3 +746,37 @@ L = lire, E = écrire, — = interdit (403).
 
 Le rôle `customer` peut en plus lire le catalogue, créer une commande pour lui-même et lire uniquement ses propres
 commandes.
+
+## Annexe D — Correspondance avec les critères d'évaluation
+
+| Compétence | Critère (résumé) | Où, et quelle preuve |
+|---|---|---|
+| **C1.1** Base SQL | Modèle conforme au besoin | 2.1, 4.2 ; ADR-001 |
+| | Technologies et langages adaptés | 4.1 ; ADR-001 |
+| | Normalisation et intégrité | 4.2 (3FN, contraintes) ; contrôle de cohérence de nuit |
+| | Tests de charge | 4.6 ; `load-test-report.md` |
+| **C1.2** Base NoSQL | Choix justifié | 4.1, 4.5 ; ADR-002, ADR-008 |
+| | Semi-structuré et non structuré | 4.5 (attributs, JSON, photos) |
+| | Intégration de données variées | 3.1, 5.6 |
+| | Indicateurs définis et suivis | 2.3, 6.6, 7.5 |
+| **C1.3** Data Lake | Sécurité et protection des données | 2.4, 5.2, 9 |
+| **C1.4** Infrastructure | Haute disponibilité | 6.8, 4.4 ; ADR-015 |
+| | Montée en charge | 4.6, 6.8 ; ADR-015 |
+| | Résilience testée | 6.4, 6.5, 6.8, 7.3 ; scripts de démonstration |
+| **C2.1** API | Technologies adaptées | 6.1, 6.2 ; ADR-002, ADR-005 |
+| | Données accessibles | 6.2, 8 ; contrats et Swagger |
+| | Complexité adaptée | 6.2 (REST, et GraphQL pour le catalogue) |
+| | Authentification | 6.3 ; `demo_jeton_expire.py` |
+| | Autorisations et quotas clairs | 6.3 (quotas), annexe C (droits) |
+| **C2.2** Streaming | Veille technologique | 7.1 ; ADR-003 |
+| | Micro-batch | 7.1, 7.2 |
+| | Temps réel | 7.4, 2.3 (délais mesurés) |
+| | Conforme aux besoins des équipes | 2.4, 7.6 ; ADR-007 |
+| **C2.3** Transformation | Transformation selon le besoin | 5.2, 5.3 |
+| | Sources variées, intégration cohérente | 5.6 (date de coupure commune) |
+| | Analyses multidimensionnelles | 5.7 |
+| | Objectifs de performance | 2.3, 5.7 |
+| **C2.4** Pipelines | Plusieurs sources | 5.6 (PostgreSQL, MongoDB, Kafka) |
+| | Accès rapide aux données | 4.3, 5.7 |
+| | Mesure du transfert | 2.3, 7.5 |
+| | Qualité des données | 5.3 ; `quality-report.json` |

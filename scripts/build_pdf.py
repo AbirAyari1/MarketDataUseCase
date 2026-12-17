@@ -1,6 +1,7 @@
 """Génère les PDF de la documentation (docs/pdf/) aux couleurs de Qallaline.
 
-Sources : docs/dossier-technique.md, docs/adr/ADR-*.md, README.md, docs/data-catalog.md, docs/backup-restore-report.md.
+Sources : docs/dossier-technique.md, docs/adr/ADR-*.md, README.md et les rapports de docs/ (charge, EXPLAIN, qualité,
+restauration, catalogue de données).
 Rendu : Markdown → HTML (charte de l'interface : parchemin, encre indigo, or ancien) → PDF par Microsoft Edge sans
 fenêtre. Relancer après chaque modification d'un de ces fichiers :
 
@@ -9,10 +10,11 @@ fenêtre. Relancer après chaque modification d'un de ces fichiers :
 from __future__ import annotations
 
 import html
+import json
 import re
 import subprocess
 import tempfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import markdown
@@ -97,7 +99,7 @@ table { width: 100%; border-collapse: collapse; margin: 3mm 0 5mm; font-family: 
 thead th { background: var(--ink); color: #f6efe0; font-weight: 600; text-align: left; padding: 2mm 2.4mm; border: 0; }
 td { padding: 1.7mm 2.4mm; border-bottom: 1px solid var(--rule); vertical-align: top; }
 tbody tr:nth-child(even) td { background: #faf5ec; }
-tr { break-inside: avoid; }
+tr, table.whole { break-inside: avoid; }
 td strong { color: var(--ink); }
 
 /* Code */
@@ -138,7 +140,9 @@ def md(text: str) -> str:
                 and not LIST_ITEM.match(out[-1]) and not out[-1].startswith((" ", "|"))):
             out.append("")
         out.append(line)
-    return markdown.markdown("\n".join(out), extensions=["tables", "fenced_code", "sane_lists"])
+    page = markdown.markdown("\n".join(out), extensions=["tables", "fenced_code", "sane_lists"])
+    # Un petit tableau reste entier sur une page ; un grand peut se couper entre deux lignes
+    return re.sub(r"<table>(?=(.*?)</table>)", lambda m: '<table class="whole">' if m[1].count("<tr>") <= 10 else m[0], page, flags=re.S)
 
 
 def plain_links(text: str) -> str:
@@ -202,7 +206,7 @@ def dossier() -> None:
                 + "".join(f"<li>{html.escape(a)}</li>" for a in annexes) + "</ol></section>")
     render("dossier-technique.pdf", "Qallaline — Dossier technique", "Dossier technique",
            cover("Dossier technique", "Plateforme data e-commerce",
-                 "Stockage SQL et NoSQL, Data Lake, microservices et API, traitement temps réel") + toc_html + chapters(md(body), flow=("2.", "9.", "10.", "12.", "13.", "Annexe B", "Annexe C")))
+                 "Stockage SQL et NoSQL, Data Lake, microservices et API, traitement temps réel") + toc_html + chapters(md(body), flow=("2.", "3.", "5.", "7.", "8.", "9.", "10.", "11.", "12.", "13.", "Annexe B", "Annexe C")))
 
 
 # ---------------------------------------------------------------- recueil des ADR
@@ -258,12 +262,43 @@ def guide() -> None:
            + chapters(md(body)).replace('<h2 class="chapter">', "<h2>", 1), size="10pt", table="8.2pt")
 
 
+def section(name: str) -> str:
+    """Un rapport Markdown de docs/ : son titre devient un titre de partie, ses sous-titres descendent d'un cran."""
+    text = plain_links((ROOT / "docs" / name).read_text(encoding="utf-8"))
+    return re.sub(r"(?m)^(#+) ", r"#\1 ", text).strip() + "\n"
+
+
+def quality_section() -> str:
+    report = json.loads((ROOT / "docs" / "quality-report.json").read_text(encoding="utf-8"))
+    run = datetime.fromisoformat(report["run_at"]).astimezone()
+    rows = [f"| `{d['dataset']}` | {len(d['failures_by_rule'])} | {d['total']} | {d['valid']} | {d['rejected']} | {d['pass_rate']} % |"
+            for d in report["datasets"]]
+    return "\n".join([f"## Qualité des données — {run:%d/%m/%Y %H:%M}", "",
+                      "Règles appliquées à chaque passage, avant l'entrée en zone curated. Une ligne rejetée part en quarantaine avec son motif.", "",
+                      "| Jeu de données | Règles | Lignes contrôlées | Valides | Rejetées | Réussite |", "|---|---|---|---|---|---|", *rows, ""])
+
+
+def explain_section() -> str:
+    """Les trois mesures avant / après de db/demo/explain_demo.sql, dans l'ordre du script."""
+    times = re.findall(r"Execution Time: ([\d.]+) ms", (ROOT / "docs" / "explain-results.txt").read_text(encoding="utf-8", errors="replace"))
+    if len(times) != 6:
+        raise RuntimeError(f"explain-results.txt : 6 mesures attendues, {len(times)} trouvées")
+    t = [float(x) for x in times]
+    tests = [("Commandes en échec de paiement", "index `(status, created_at DESC)`", t[0], t[1]),
+             ("Pièces vendues d'un produit", "index `(product_id) INCLUDE (quantity)`", t[2], t[3]),
+             ("Chiffre d'affaires d'un mois", "élagage des partitions mensuelles", t[5], t[4])]
+    ms = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
+    return "\n".join(["## Performance des requêtes SQL (EXPLAIN ANALYZE)", "",
+                      "Mesuré dans une transaction annulée. Les plans complets sont dans `docs/explain-results.txt`.", "",
+                      "| Requête | Levier | Avant | Après | Gain |", "|---|---|---|---|---|",
+                      *[f"| {q} | {how} | {ms(x)} ms | {ms(y)} ms | × {x / y:.0f} |" for q, how, x, y in tests], ""])
+
+
 def rapports() -> None:
-    catalog = plain_links((ROOT / "docs" / "data-catalog.md").read_text(encoding="utf-8")).replace("# Catalogue de données — Qallaline", "## Catalogue de données", 1)
-    restore = plain_links((ROOT / "docs" / "backup-restore-report.md").read_text(encoding="utf-8")).replace("# ", "## ", 1)
+    parts = [section("load-test-report.md"), explain_section(), quality_section(), section("backup-restore-report.md"), section("data-catalog.md")]
     render("rapports.pdf", "Qallaline — Rapports de la plateforme", "Rapports",
-           cover("Rapports", "Catalogue de données et restauration", "Générés par la plateforme : pipeline du Lakehouse et test de sauvegarde")
-           + md(catalog) + '<h2 class="chapter">' + md(restore).partition("<h2>")[2], size="10pt", table="8pt")
+           cover("Rapports", "Mesures et contrôles", "Charge, performance SQL, qualité des données, restauration et catalogue")
+           + chapters(md("\n".join(parts)), flow=("Performance", "Qualité")), size="10pt", table="8pt")
 
 
 if __name__ == "__main__":

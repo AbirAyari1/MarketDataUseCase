@@ -177,6 +177,7 @@ Rôles et droits : `docs/adr/ADR-005-gateway-nginx-jwt-rbac.md`.
 | Unitaires (56) | JWT/RBAC (401 absent, expiré, mal signé ; 403 rôle ou service), circuit breaker, cartes (Luhn, aucun numéro dans les erreurs), moteur batch, contrats OpenAPI/GraphQL | aucun | `.venv\Scripts\python -m pytest tests\unit -v` |
 | Intégration | reprise de la Saga et partitions, sur une base PostgreSQL jetable | PostgreSQL | `.venv\Scripts\python -m pytest tests\integration -v` |
 | Bout en bout | parcours complets via la gateway (commandes, Saga, droits, outbox, catalogue, contrat du tableau de bord) | plateforme lancée ; **crée de vraies commandes** | `.venv\Scripts\python -m pytest tests\e2e -v` |
+| Charge | survente, débit et intégrité sur une copie de la base ; temps de réponse et quotas des API (rapport : `docs/load-test-report.md`) | plateforme lancée, environ 6 min | `.venv\Scripts\python tests\load\load_test.py` |
 
 Les tests unitaires tournent à chaque push dans GitHub Actions (`.github/workflows/ci.yml`), sans aucun secret.
 
