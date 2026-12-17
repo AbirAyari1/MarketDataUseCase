@@ -31,7 +31,7 @@ décisions qui exigent l'exactitude (réserver, payer) restent dans les API et P
 - Le catalogue n'est pas en streaming : c'est un choix, pas un oubli. Une API suffit, avec un effet en moins d'1 s.
 - Les analyses de fond (ventes par catégorie et région, entonnoir) passent par le batch Lakehouse : moins cher,
   rejouable et versionné.
-- Mesures sur le poste : micro-batch de 5 s, et un retard d'environ 250 événements rattrapé en un batch après
+- Mesures sur le poste : micro-batch réglé à 5 s lors de la mesure (1 s aujourd'hui), et un retard d'environ 250 événements rattrapé en un batch après
   redémarrage.
 - Risque : sur une machine chargée, le streaming peut prendre du retard. Le lag est surveillé et alerte au-delà de
   1 000 messages.

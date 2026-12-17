@@ -15,7 +15,7 @@ abandonnés. Chaque commande doit être **comptée une seule fois**, même aprè
 | Polling SQL toutes les N secondes | Simple | Charge la base transactionnelle, pas de fenêtre ni d'état, pas de rejeu |
 
 ## Décision
-**Kafka 4.4 (KRaft, sans ZooKeeper) + Spark 4.2 Structured Streaming**, micro-batch de 5 s.
+**Kafka 4.4 (KRaft, sans ZooKeeper) + Spark 4.2 Structured Streaming**, micro-batch de 1 s.
 - Topics : `order-events` (clé `order_id`, 3 partitions), `clickstream-events` (clé `session_id`, 6),
   `stock-events` (clé `warehouse_id`, 3 — un entrepôt = une partition, ordre garanti par entrepôt).
 - Producteurs **idempotents** (`enable.idempotence`, `acks=all`), événements publiés par l'**outbox transactionnel** (ADR-010) : jamais perdus si Kafka est arrêté.
@@ -33,7 +33,7 @@ déterministe (`ON CONFLICT DO NOTHING`), sink Delta transactionnel. Rejouer = m
 une fois calculés : ni perte ni doublon. Kafka garde les messages tant que Spark est arrêté (disponibilité de l'ingestion).
 
 ## Conséquences
-- Latence de bout en bout de quelques secondes (micro-batch 5 s + watermark pour les fenêtres) : adapté aux
+- Latence de bout en bout de quelques secondes (micro-batch 1 s + watermark pour les fenêtres) : adapté aux
   rôles logistique et admin ; pour le paiement (p99 < 2 s visé) on passerait au mode continu ou à Flink.
 - Surveillance du flux exposée par le job (Prometheus, port 8010) : messages/s, lag Kafka, durée des batchs.
 - Sous Windows : Spark nécessite `winutils.exe` (HADOOP_HOME) et le driver fixé sur 127.0.0.1.

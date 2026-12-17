@@ -345,7 +345,7 @@ conteneur (configuration par variables d'environnement, sonde `/health`, aucune 
 
 ### 7.1 Le pipeline de streaming
 
-**Kafka 4.4** (mode KRaft, sans ZooKeeper) et **Spark 4.2 Structured Streaming**, en micro-batchs de 5 s (ADR-003).
+**Kafka 4.4** (mode KRaft, sans ZooKeeper) et **Spark 4.2 Structured Streaming**, en micro-batchs de 1 s (ADR-003).
 Flink a été écarté : un second moteur à maîtriser, alors que Spark sert aussi au batch du lake.
 
 | Topic | Clé | Partitions | Producteur |
