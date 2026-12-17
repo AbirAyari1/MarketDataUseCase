@@ -29,6 +29,10 @@ if (-not (Test-Path "$data\meta.properties")) {
 if (Listening) {
     Write-Host "Kafka deja lance sur 127.0.0.1:9092"
 } else {
+    # Kafka crée ses instantanés de métadonnées en lecture seule ; Windows refuse alors de supprimer ceux qu'il a
+    # marqués « .deleted » et Kafka s'arrête au démarrage (AccessDeniedException). On retire l'attribut, il les supprime.
+    Get-ChildItem "$data\__cluster_metadata-0" -Filter "*.checkpoint.deleted" -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.IsReadOnly = $false }
     # cmd /c retire la première et la dernière guillemet de la ligne : sans la paire extérieure, il coupe le
     # chemin du .bat et la redirection, Kafka ne démarre pas et aucun log n'est écrit.
     Start-Process -FilePath cmd.exe -WindowStyle Hidden `
