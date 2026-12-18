@@ -196,7 +196,7 @@ tests/unit/      tests unitaires (JWT/RBAC, circuit breaker, cartes, moteur batc
 tests/e2e/       parcours complets via les API
 tests/integration/  reprise de la Saga et partitions, sur une base jetable (aucun service à lancer)
 platform/        jobs du moteur batch, configuration Kafka, Neo4j, Prometheus (collecte, règles d'alerte), Grafana (provisioning, tableau de bord)
-scripts/         lancement des briques, démonstrations, génération des PDF de la documentation (build_pdf.py → docs/pdf/)
+scripts/         lancement des briques, démonstrations, génération des PDF de la documentation (build_pdf.py → docs/pdf/, non versionnés : remis à part)
 ```
 
 ## Sécurité et données personnelles
